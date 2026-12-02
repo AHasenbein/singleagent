@@ -218,11 +218,39 @@
         hubs: new THREE.Color(0xd8f7ff),
       };
       const red = {
-        network: new THREE.Color(0x7a0f1e),
-        meridians: new THREE.Color(0x6e0d1a),
-        nodes: new THREE.Color(0x8b1a2b),
-        hubs: new THREE.Color(0xc0303f),
+        network: new THREE.Color(0xff2d55),
+        meridians: new THREE.Color(0xff1e56),
+        nodes: new THREE.Color(0xff3b6e),
+        hubs: new THREE.Color(0xff8fae),
       };
+      const rimBlue = new THREE.Color(0x54b8e4);
+      const rimNeon = new THREE.Color(0xff2d55);
+      const surfaceBlue = new THREE.Color(0xa9bfce);
+      const surfaceNeon = new THREE.Color(0xff5c82);
+
+      // Idle (calm blue) opacities, restored when colorMix eases back to 0.
+      const idleOpacity = {
+        network: 0.34,
+        meridians: 0.17,
+        nodes: 0.86,
+        hubs: 0.98,
+        surface: 0.13,
+      };
+      const idleSize = { nodes: nodeMaterial.size, hubs: hubMaterial.size };
+      const idleRimIntensity = rimLight.intensity;
+
+      const glowMaterials = [networkMaterial, nodeMaterial, hubMaterial, ...routeMaterials.map((r) => r.material)];
+      let additiveOn = false;
+      const setBlending = (additive) => {
+        if (additive === additiveOn) return;
+        additiveOn = additive;
+        const mode = additive ? THREE.AdditiveBlending : THREE.NormalBlending;
+        glowMaterials.forEach((material) => {
+          material.blending = mode;
+          material.needsUpdate = true;
+        });
+      };
+
       let colorMix = researchProgress;
       const colorTarget = researchActive ? researchProgress : 0;
       const colorResetAt = !researchActive && researchProgress >= 1
@@ -233,14 +261,33 @@
         const now = performance.now();
         const target = !researchActive && now < colorResetAt ? researchProgress : colorTarget;
         colorMix += (target - colorMix) * Math.min(1, colorClock.getDelta() * 2.4);
-        const darken = 1 - colorMix * 0.4;
-        networkMaterial.color.copy(blue.network).lerp(red.network, colorMix).multiplyScalar(darken);
-        meridianMaterial.color.copy(blue.meridians).lerp(red.meridians, colorMix).multiplyScalar(darken);
-        nodeMaterial.color.copy(blue.nodes).lerp(red.nodes, colorMix).multiplyScalar(darken);
-        hubMaterial.color.copy(blue.hubs).lerp(red.hubs, colorMix).multiplyScalar(darken);
+        const mix = Math.max(0, Math.min(1, colorMix));
+
+        networkMaterial.color.copy(blue.network).lerp(red.network, mix);
+        meridianMaterial.color.copy(blue.meridians).lerp(red.meridians, mix);
+        nodeMaterial.color.copy(blue.nodes).lerp(red.nodes, mix);
+        hubMaterial.color.copy(blue.hubs).lerp(red.hubs, mix);
         routeMaterials.forEach(({ material, blue: routeBlue, red: routeRed }) => {
-          material.color.copy(routeBlue).lerp(routeRed, colorMix).multiplyScalar(darken);
+          material.color.copy(routeBlue).lerp(routeRed, mix);
         });
+
+        // Fade the faint network in so the globe densifies and brightens with progress.
+        networkMaterial.opacity = idleOpacity.network + (0.9 - idleOpacity.network) * mix;
+        meridianMaterial.opacity = idleOpacity.meridians + (0.6 - idleOpacity.meridians) * mix;
+        nodeMaterial.opacity = idleOpacity.nodes + (1 - idleOpacity.nodes) * mix;
+
+        // Additive blending builds luminous hotspots for the glow, above a small threshold.
+        setBlending(mix > 0.04);
+
+        // Charge the nodes/hubs slightly near full progress.
+        nodeMaterial.size = idleSize.nodes * (1 + 0.2 * mix);
+        hubMaterial.size = idleSize.hubs * (1 + 0.22 * mix);
+
+        // Colored halo via the rim light + a tint on the surface.
+        rimLight.color.copy(rimBlue).lerp(rimNeon, mix);
+        rimLight.intensity = idleRimIntensity * (1 + 1.1 * mix);
+        surface.material.color.copy(surfaceBlue).lerp(surfaceNeon, mix);
+        surface.material.opacity = idleOpacity.surface + (0.26 - idleOpacity.surface) * mix;
         if (!motionPreference.matches) globe.rotation.y += 0.0022;
         renderer.render(scene, camera);
         if (!motionPreference.matches || Math.abs(target - colorMix) > 0.01) requestAnimationFrame(render);
