@@ -1,6 +1,7 @@
 """Public-company market snapshot through yfinance."""
 
 import json
+from datetime import date
 from typing import Any, Callable, List, Optional
 
 from ..types import SourceResult
@@ -42,5 +43,6 @@ def get_financials(
             "title": f"{ticker} market snapshot",
             "url": f"https://finance.yahoo.com/quote/{ticker}",
             "content": json.dumps(fields, default=str),
+            "retrieved_date": date.today().isoformat(),  # market data is "as of" retrieval
         }
     ]

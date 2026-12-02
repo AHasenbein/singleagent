@@ -31,6 +31,7 @@ from dotenv import load_dotenv
 from research_agent import verification as verification_mod
 from research_agent.compare import compare_reports
 from research_agent.config import MissingSettingsError, Settings
+from research_agent.dates import date_from_url
 from research_agent.credibility import annotate, domain, find_disagreements
 from research_agent.evidence import coverage_gaps, describe_gap
 from research_agent.export import report_bundle, report_html, safe_csv
@@ -159,10 +160,16 @@ def esc(value) -> str:
 def nice_date(value: Optional[str], with_time: bool = False) -> str:
     if not value:
         return "—"
+    text = str(value)
+    if len(text) == 7 and text[4] == "-":  # month-only dates, e.g. 2026-09
+        try:
+            return datetime.strptime(text, "%Y-%m").strftime("%b %Y")
+        except ValueError:
+            return text
     try:
-        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
     except ValueError:
-        return str(value)[:10]
+        return text[:10]
     text = f"{parsed.day} {parsed.strftime('%b %Y')}"
     return f"{text}, {parsed.strftime('%H:%M')} UTC" if with_time else text
 
@@ -671,7 +678,7 @@ def render_inspector(evidence: list, verification: dict, ids: List[str], key: st
         f'<div class="inspector"><div class="claim">{esc(choice)} · {esc(record.get("claim"))}</div>'
         f"<blockquote>{_highlight(context, passage, record)}</blockquote>"
         f'<div class="meta">{link(record.get("url"), source)} · {esc(record.get("source_type") or "—")} · '
-        f'{esc(nice_date(record.get("publication_date")))} · confidence {esc(record.get("confidence") or "—")} · '
+        f'{esc(nice_date(record.get("publication_date") or date_from_url(record.get("url"))))} · confidence {esc(record.get("confidence") or "—")} · '
         f'source tier {esc(cred.get("tier", "unknown"))}</div>'
         f'<div class="meta">{outcome}</div></div>',
         unsafe_allow_html=True,

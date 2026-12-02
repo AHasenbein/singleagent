@@ -25,6 +25,7 @@ class TavilyWebSearch:
                 "title": result.get("title", "Untitled"),
                 "url": result.get("url", ""),
                 "content": result.get("content", ""),
+                "published_date": result.get("published_date"),
             }
             for result in response.get("results", [])
         ]
