@@ -8,12 +8,11 @@ module that imports Streamlit.
 """
 
 import html
-import queue
 import sys
 import threading
 import time
 import uuid
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -31,6 +30,7 @@ from dotenv import load_dotenv
 from research_agent import verification as verification_mod
 from research_agent.compare import compare_reports
 from research_agent.config import MissingSettingsError, Settings
+from research_agent.dates import date_from_url
 from research_agent.credibility import annotate, domain, find_disagreements
 from research_agent.evidence import coverage_gaps, describe_gap
 from research_agent.export import report_bundle, report_html, safe_csv
@@ -159,10 +159,16 @@ def esc(value) -> str:
 def nice_date(value: Optional[str], with_time: bool = False) -> str:
     if not value:
         return "—"
+    text = str(value)
+    if len(text) == 7 and text[4] == "-":  # month-only dates, e.g. 2026-09
+        try:
+            return datetime.strptime(text, "%Y-%m").strftime("%b %Y")
+        except ValueError:
+            return text
     try:
-        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
     except ValueError:
-        return str(value)[:10]
+        return text[:10]
     text = f"{parsed.day} {parsed.strftime('%b %Y')}"
     return f"{text}, {parsed.strftime('%H:%M')} UTC" if with_time else text
 
@@ -287,103 +293,180 @@ def render_pipeline(run: dict) -> None:
         render_stages(st.empty(), done)
 
 
-def run_research(question: str, globe=None) -> None:
-    """Stream the verified pipeline as a live log, meter each stage, then open the run."""
-    started = time.perf_counter()
-    state = dict(initial_verified_report_state(question))
-    log: List[str] = []
-    done: dict = {}
-    order = [node for node, _, _ in STAGES]
-    meter = _meter()
-    stage_usage: List[dict] = []
+# ---------------- Background research jobs ----------------
+# A run lives in a worker thread, not in the page script, so the user can open
+# other reports while it works. The page polls the job from a fragment that
+# refreshes every second. Workers never call Streamlit.
+JOB = "active_job"            # session key: id of this session's running/finished job
+JOB_STATUS = "job_status"     # mirrors the job status for tests and reruns
+JOB_SEEN = "_job_seen_stages"  # stages seen at the last full-page refresh
+BROWSED = "_browsed_during_job"
+
+
+@dataclass
+class ResearchJob:
+    question: str
+    started: float = field(default_factory=time.perf_counter)
+    status: str = "running"  # running | done | error
+    done: dict = field(default_factory=dict)
+    log: List[str] = field(default_factory=list)
+    stage_usage: List[dict] = field(default_factory=list)
+    state: dict = field(default_factory=dict)
+    error: str = ""
+    failed_stage: str = ""
+    seconds: float = 0.0
+    stage_started: float = field(default_factory=time.perf_counter)
+    lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def next_stage(self) -> str:
+        return next((node for node, _, _ in STAGES if node not in self.done), "")
+
+    def fraction(self) -> float:
+        return len(self.done) / len(STAGES)
+
+
+@st.cache_resource
+def _jobs() -> Dict[str, ResearchJob]:
+    return {}
+
+
+def _active_job() -> Optional[ResearchJob]:
+    job_id = st.session_state.get(JOB)
+    return _jobs().get(job_id) if job_id else None
+
+
+def _work(job: ResearchJob, graph, meter, store) -> None:
+    """Worker thread: stream the graph and record progress on the job."""
     last_snapshot = meter.snapshot() if meter else None
-    last_time = started
-    with st.container(key="pipeline"):
-        progress = st.progress(0, text="Starting")
-        stages = st.empty()
+    try:
+        for chunk in graph.stream(dict(job.state), stream_mode="updates"):
+            for node, update in chunk.items():
+                now = time.perf_counter()
+                line = _describe_step(node, update or {})
+                usage = {"stage": _STAGE_LABEL.get(node, node), "seconds": round(now - job.stage_started, 1)}
+                if meter:
+                    from research_agent.llm import diff_usage
+                    snapshot = meter.snapshot()
+                    usage.update(diff_usage(last_snapshot, snapshot))
+                    last_snapshot = snapshot
+                with job.lock:
+                    job.state.update(update or {})
+                    job.log.append(f"{_STAGE_LABEL.get(node, node)}: {line}")
+                    job.stage_usage.append(usage)
+                    if node in _STAGE_LABEL:
+                        job.done[node] = line
+                    job.stage_started = now
+        seconds = round(time.perf_counter() - job.started, 1)
+        report_id = job.state.get("report_id")
+        if report_id and hasattr(store, "save_run_metrics"):
+            try:
+                store.save_run_metrics(report_id, {"seconds": seconds, "stages": job.stage_usage})
+            except Exception:
+                pass
+        with job.lock:
+            job.seconds, job.status = seconds, "done"
+    except Exception as error:
+        with job.lock:
+            job.failed_stage = job.next_stage() or STAGES[-1][0]
+            from research_agent.llm import friendly_error
+            job.error, job.status = friendly_error(error), "error"
+            job.seconds = round(time.perf_counter() - job.started, 1)
 
-    def next_stage() -> str:
-        return next((node for node in order if node not in done), "")
 
-    def show(failed: str = "", stage_changed: bool = True) -> None:
-        now = time.perf_counter()
-        elapsed = now - started
-        if failed:
-            text = f"Stopped during {_STAGE_LABEL[failed]} · {elapsed:.0f}s"
-        else:
+def start_research(question: str) -> None:
+    """Start a background run for this session (one at a time)."""
+    job = ResearchJob(question=question, state=dict(initial_verified_report_state(question)))
+    job_id = uuid.uuid4().hex
+    _jobs()[job_id] = job
+    st.session_state[JOB] = job_id
+    st.session_state[JOB_STATUS] = "running"
+    st.session_state[JOB_SEEN] = 0
+    st.session_state[BROWSED] = False
+    services = _services()
+    threading.Thread(
+        target=_work,
+        args=(job, _graph(_workspace()), getattr(services, "meter", None), services.store),
+        daemon=True,
+        name="research-run",
+    ).start()
+
+
+def _open_job() -> None:
+    """Open the finished job's report and forget the job."""
+    job = _active_job()
+    if not job or job.status != "done":
+        return
+    with job.lock:
+        _open_run({
+            "question": job.question,
+            "result": job.state,
+            "seconds": job.seconds,
+            "log": list(job.log),
+            "origin": "live",
+            "metrics": {"seconds": job.seconds, "stages": list(job.stage_usage)},
+            "stages": dict(job.done),
+        })
+    _dismiss_job()
+
+
+def _dismiss_job() -> None:
+    job_id = st.session_state.pop(JOB, None)
+    if job_id:
+        _jobs().pop(job_id, None)
+    st.session_state[JOB_STATUS] = "idle"
+
+
+def job_globe_state(default_progress: float) -> tuple:
+    """(active, progress) for the globe: follows a running job, else the default."""
+    job = _active_job()
+    if job and job.status == "running":
+        return True, job.fraction()
+    return False, default_progress
+
+
+@st.fragment(run_every=1.0)
+def render_job_panel() -> None:
+    """Live progress for this session's background run; refreshes every second."""
+    job = _active_job()
+    if not job:
+        return
+    with job.lock:
+        status, done, question = job.status, dict(job.done), job.question
+        elapsed = (job.seconds if status != "running" else time.perf_counter() - job.started)
+        stage_elapsed = time.perf_counter() - job.stage_started
+        error, failed = job.error, job.failed_stage
+    st.session_state[JOB_STATUS] = status
+    order = [node for node, _, _ in STAGES]
+
+    with st.container(key="job-panel"):
+        st.markdown(f'<div class="job-heading">{"Researching" if status == "running" else "Run"} · '
+                    f"{esc(question)}</div>", unsafe_allow_html=True)
+        if status == "running":
             text = f"{len(done)} of {len(order)} stages · {elapsed:.0f}s elapsed"
-        progress.progress(int(len(done) * 100 / len(order)), text=text)
-        render_stages(stages, done, active="" if failed else next_stage(), failed=failed,
-                      active_seconds=None if failed else now - last_time)
-        # The globe is an iframe: re-render it only when the stage changes, not on every tick.
-        if globe is not None and stage_changed:
-            slot, height = globe
-            fraction = len(done) / len(order)
-            render_globe(slot, active=not failed and fraction < 1, progress=fraction, height=height)
+        elif status == "done":
+            text = f"All {len(order)} stages complete · {elapsed:.0f}s"
+        else:
+            text = f"Stopped during {_STAGE_LABEL[failed]} · {elapsed:.0f}s"
+        st.progress(int(len(done) * 100 / len(order)), text=text)
+        active = next((n for n in order if n not in done), "") if status == "running" else ""
+        render_stages(st.empty(), done, active=active, failed=failed if status == "error" else "",
+                      active_seconds=stage_elapsed if status == "running" else None)
 
-    # Run the graph on a worker thread so this script thread can redraw the timer
-    # every half-second instead of only when a stage finishes. The worker never
-    # touches Streamlit; it only hands chunks (or an error) back through a queue.
-    updates: "queue.Queue" = queue.Queue()
-    graph = _graph(_workspace())
-
-    def work() -> None:
-        try:
-            for chunk in graph.stream(state, stream_mode="updates"):
-                updates.put(("chunk", chunk))
-            updates.put(("done", None))
-        except Exception as error:  # surfaced on the script thread below
-            updates.put(("error", error))
-
-    show()
-    threading.Thread(target=work, daemon=True, name="research-run").start()
-    while True:
-        try:
-            kind, payload = updates.get(timeout=0.5)
-        except queue.Empty:
-            show(stage_changed=False)  # tick: elapsed time keeps counting
-            continue
-        if kind == "error":
-            show(failed=next_stage() or order[-1])
-            st.error(f"Research stopped; no approved report was produced. {payload}")
-            return
-        if kind == "done":
-            break
-        for node, update in payload.items():
-            state.update(update or {})
-            line = _describe_step(node, update or {})
-            log.append(f"{_STAGE_LABEL.get(node, node)}: {line}")
-            now = time.perf_counter()
-            usage = {"stage": _STAGE_LABEL.get(node, node), "seconds": round(now - last_time, 1)}
-            if meter:
-                from research_agent.llm import diff_usage
-                snapshot = meter.snapshot()
-                usage.update(diff_usage(last_snapshot, snapshot))
-                last_snapshot = snapshot
-            stage_usage.append(usage)
-            last_time = now
-            if node in order:
-                done[node] = line
-            show()
-
-    metrics = {"seconds": round(time.perf_counter() - started, 1), "stages": stage_usage}
-    report_id = state.get("report_id")
-    store = _services().store
-    if report_id and hasattr(store, "save_run_metrics"):
-        try:
-            store.save_run_metrics(report_id, metrics)
-        except Exception:
-            pass
-    _open_run({
-        "question": question,
-        "result": state,
-        "seconds": metrics["seconds"],
-        "log": log,
-        "origin": "live",
-        "metrics": metrics,
-        "stages": dict(done),
-    })
-    st.rerun()
+        if status == "running":
+            # Refresh the whole page once per finished stage so the globe follows along.
+            if len(done) != st.session_state.get(JOB_SEEN, 0):
+                st.session_state[JOB_SEEN] = len(done)
+                st.rerun(scope="app")
+        elif status == "done":
+            if not st.session_state.get(BROWSED):
+                _open_job()  # user stayed put: show the new report right away
+                st.rerun(scope="app")
+            with st.container(horizontal=True, vertical_alignment="center", key="job-actions"):
+                st.button("Open new report", key="open_job", type="primary", on_click=_open_job)
+                st.button("Dismiss", key="dismiss_job", type="tertiary", on_click=_dismiss_job)
+        else:
+            st.error(f"Research stopped; no report was produced. {error}")
+            st.button("Dismiss", key="dismiss_job", type="tertiary", on_click=_dismiss_job)
 
 
 def _open_run(run: dict, followups: Optional[List[dict]] = None, evidence: Optional[List[dict]] = None) -> None:
@@ -393,6 +476,8 @@ def _open_run(run: dict, followups: Optional[List[dict]] = None, evidence: Optio
 
 
 def _open_saved(report_id: int) -> None:
+    if _active_job():
+        st.session_state[BROWSED] = True  # don't yank the user away when the run finishes
     store = _services().store
     saved = store.get_report(report_id)
     if not saved:
@@ -466,9 +551,10 @@ def render_sidebar(show_globe: bool = False):
         if show_globe:
             run = st.session_state.get(RUN) or {}
             resting = 1.0 if approval(run.get("result") or {})["approved"] else 0.8
+            active, progress = job_globe_state(resting)
             with st.container(key="sidebar-globe"):
                 slot = st.empty()
-                render_globe(slot, progress=resting, height=170)
+                render_globe(slot, active=active, progress=progress, height=170)
             globe = (slot, 170)
         st.markdown('<div class="sidebar-heading">Saved reports</div>', unsafe_allow_html=True)
         query = st.text_input("Search saved reports", key="history_search", placeholder="Search questions",
@@ -496,12 +582,20 @@ def render_sidebar(show_globe: bool = False):
 
 
 # ---------------- Composer ----------------
+def _start_from_composer() -> None:
+    """Run-button callback: starts before the page redraws, so the button is
+    already disabled (and the live panel visible) on the very next render."""
+    question = (st.session_state.get(QUESTION) or "").strip()
+    if question and not _active_job():
+        start_research(question)
+
+
 def _use_example(question: str) -> None:
     st.session_state[QUESTION] = question
 
 
-def render_composer() -> tuple:
-    """The question box, examples, and Run button. Returns (question, run clicked)."""
+def render_composer() -> str:
+    """The question box, examples, and Run button (which starts a background run)."""
     st.session_state.setdefault(QUESTION, "")
     with st.container(key="composer"):
         with st.container(key="input-card"):
@@ -517,9 +611,11 @@ def render_composer() -> tuple:
                 st.button(label, key=f"example_{index}", help=full, on_click=_use_example,
                           args=(full,), type="tertiary")
         with st.container(key="research-action", horizontal=True, vertical_alignment="center"):
-            clicked = st.button("Run research", type="primary", disabled=not question, key="run", width="content")
-            st.caption("Typically 3–4 min")
-    return question, clicked
+            busy = _active_job() is not None
+            st.button("Run research", type="primary", disabled=not question or busy,
+                      key="run", width="content", on_click=_start_from_composer)
+            st.caption("A run is in progress below" if busy else "Typically 3–4 min")
+    return question
 
 
 # ---------------- Results ----------------
@@ -530,6 +626,11 @@ def render_run(question: str) -> None:
     verification = result.get("verification") or {}
     decision = approval(result)
     approved = decision["approved"]
+    if not approved:
+        # A failed report's approved text is blank by design; explain the real cause.
+        stored = (verification.get("approval") or {}).get("reasons")
+        draft = approval({**result, "final_report_markdown": result.get("report_markdown", "")})
+        decision = {"approved": False, "reasons": stored or draft["reasons"]}
 
     with st.container(key="report-heading"):
         st.markdown(f"# {esc(run['question'])}")
@@ -671,7 +772,7 @@ def render_inspector(evidence: list, verification: dict, ids: List[str], key: st
         f'<div class="inspector"><div class="claim">{esc(choice)} · {esc(record.get("claim"))}</div>'
         f"<blockquote>{_highlight(context, passage, record)}</blockquote>"
         f'<div class="meta">{link(record.get("url"), source)} · {esc(record.get("source_type") or "—")} · '
-        f'{esc(nice_date(record.get("publication_date")))} · confidence {esc(record.get("confidence") or "—")} · '
+        f'{esc(nice_date(record.get("publication_date") or date_from_url(record.get("url"))))} · confidence {esc(record.get("confidence") or "—")} · '
         f'source tier {esc(cred.get("tier", "unknown"))}</div>'
         f'<div class="meta">{outcome}</div></div>',
         unsafe_allow_html=True,
@@ -844,6 +945,8 @@ def render_quality(run: dict, result: dict, verification: dict, decision: dict) 
              f"Issues fixed by revision: {max(initial - remaining, 0)} of {initial}"]
     if decision.get("reasons"):
         lines.append("Approval blocked: " + "; ".join(decision["reasons"]))
+    for item in verification.get("withheld") or []:
+        lines.append(f"Withheld section: {item['title']} ({len(item.get('issues') or [])} unverifiable claims)")
     st.markdown('<ul class="plain-list">' + "".join(f"<li>{esc(l)}</li>" for l in lines) + "</ul>",
                 unsafe_allow_html=True)
 
@@ -1002,26 +1105,25 @@ def main() -> None:
         st.session_state["_stale_checked"] = True
 
     report_open = bool(st.session_state.get(RUN))
-    sidebar_globe = render_sidebar(show_globe=report_open)
+    render_sidebar(show_globe=report_open)
     if report_open:
         with st.expander("New research", expanded=False):
-            question, clicked = render_composer()
-        if clicked:  # full width, above the current report
-            run_research(question, sidebar_globe)
+            question = render_composer()
+        render_job_panel()  # live progress while you keep reading this report
         render_run(question)
     else:
         left, right = st.columns([0.62, 0.38], gap="large", vertical_alignment="center")
         with right, st.container(key="hero-globe"):
             hero = st.empty()
-            render_globe(hero, height=340)
+            active, progress = job_globe_state(0.0)
+            render_globe(hero, active=active, progress=progress, height=340)
         with left:
             st.markdown('<h1 class="page-heading">New research</h1>'
                         '<p class="page-lede">Ask a market question. Every claim in the report is tied to a '
                         "quoted source passage and citation-checked before you can download it.</p>",
                         unsafe_allow_html=True)
-            question, clicked = render_composer()
-        if clicked:  # stage cards get the full page width, below the hero
-            run_research(question, (hero, 340))
+            render_composer()
+        render_job_panel()  # full width, below the hero
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
-"""Thin wrapper around the DeepSeek chat API (OpenAI-compatible).
+"""Thin wrapper around OpenRouter's chat API (OpenAI-compatible).
 
-Pipeline stages depend on the LLM protocol below, not on DeepSeek directly, so
-a different provider or a test fake can be swapped in.
+Pipeline stages depend on the LLM protocol below, not on OpenRouter directly,
+so a different provider or a test fake can be swapped in.
 """
 
 import copy
@@ -11,10 +11,10 @@ import time
 from typing import Dict, Optional, Protocol
 
 from .config import (
-    DEEPSEEK_BASE_URL,
     DEFAULT_INPUT_PRICE_PER_M,
     DEFAULT_MODEL,
     DEFAULT_OUTPUT_PRICE_PER_M,
+    OPENROUTER_BASE_URL,
 )
 
 # USD per million tokens; estimate_cost_usd accepts overrides (see config.Settings).
@@ -22,7 +22,7 @@ INPUT_PRICE_PER_M = DEFAULT_INPUT_PRICE_PER_M
 OUTPUT_PRICE_PER_M = DEFAULT_OUTPUT_PRICE_PER_M
 
 USAGE_NUMERIC_KEYS = (
-    "llm_calls", "prompt_tokens", "completion_tokens", "llm_seconds",
+    "llm_calls", "prompt_tokens", "completion_tokens", "llm_seconds", "cost_usd",
     "tool_calls", "tool_seconds", "tool_errors",
 )
 
@@ -35,10 +35,14 @@ class UsageMeter:
         self._counts: Dict[str, float] = {key: 0 for key in USAGE_NUMERIC_KEYS}
         self._counts["llm_seconds"] = 0.0
         self._counts["tool_seconds"] = 0.0
+        self._counts["cost_usd"] = 0.0
         self._tools_by_name: Dict[str, int] = {}
 
-    def record_llm(self, prompt_tokens: int, completion_tokens: int, seconds: float) -> None:
+    def record_llm(self, prompt_tokens: int, completion_tokens: int, seconds: float,
+                   cost_usd: float = 0.0) -> None:
+        """cost_usd is the provider-reported cost of the call (0 if unknown)."""
         with self._lock:
+            self._counts["cost_usd"] += float(cost_usd or 0.0)
             self._counts["llm_calls"] += 1
             self._counts["prompt_tokens"] += int(prompt_tokens or 0)
             self._counts["completion_tokens"] += int(completion_tokens or 0)
@@ -82,10 +86,13 @@ def estimate_cost_usd(
     input_price: Optional[float] = None,
     output_price: Optional[float] = None,
 ) -> float:
-    """Approximate USD cost of a usage snapshot/diff at per-million-token prices.
+    """USD cost of a usage snapshot/diff.
 
-    `model` is accepted for future per-model pricing; one price table is used today.
+    Uses the provider-reported cost (OpenRouter returns it per call) when there
+    is one; otherwise estimates from token counts at per-million-token prices.
     """
+    if usage.get("cost_usd"):
+        return float(usage["cost_usd"])
     input_price = INPUT_PRICE_PER_M if input_price is None else input_price
     output_price = OUTPUT_PRICE_PER_M if output_price is None else output_price
     prompt = usage.get("prompt_tokens") or 0
@@ -132,24 +139,54 @@ def _message_content(response) -> str:
 
 
 def _usage_tokens(response) -> tuple:
+    """(prompt tokens, completion tokens, reported USD cost) from a response."""
     usage = getattr(response, "usage", None)
     if usage is None:
-        return 0, 0
-    return (getattr(usage, "prompt_tokens", 0) or 0, getattr(usage, "completion_tokens", 0) or 0)
+        return 0, 0, 0.0
+    cost = getattr(usage, "cost", None)
+    if cost is None and isinstance(getattr(usage, "model_extra", None), dict):
+        cost = usage.model_extra.get("cost")  # OpenRouter's extra field on the OpenAI SDK model
+    try:
+        cost = float(cost or 0.0)
+    except (TypeError, ValueError):
+        cost = 0.0
+    return (getattr(usage, "prompt_tokens", 0) or 0, getattr(usage, "completion_tokens", 0) or 0, cost)
 
 
-class DeepSeekLLM:
+def friendly_error(error: Exception) -> str:
+    """Plain-English message for common provider failures (raw text otherwise)."""
+    status = getattr(error, "status_code", None)
+    text = str(error)
+    lowered = text.lower()
+    if status == 402 or "insufficient" in lowered and "balance" in lowered or "credits" in lowered:
+        return ("The OpenRouter account is out of credit. Add credit at "
+                "https://openrouter.ai/settings/credits and run again.")
+    if status == 401 or "invalid api key" in lowered or "no auth credentials" in lowered:
+        return "The OpenRouter API key was rejected (expired or invalid). Update OPENROUTER_API_KEY in .env."
+    if status == 429 or "rate limit" in lowered:
+        return "OpenRouter is rate-limiting requests. Wait a minute and run again."
+    if status in (502, 503) or "overloaded" in lowered:
+        return "The model provider is temporarily unavailable. Try again shortly."
+    return text
+
+
+class OpenRouterLLM:
     def __init__(
         self,
         api_key: str,
         model: str = DEFAULT_MODEL,
-        base_url: str = DEEPSEEK_BASE_URL,
+        base_url: str = OPENROUTER_BASE_URL,
         meter: Optional[UsageMeter] = None,
         timeout: float = 60.0,
     ):
         from openai import OpenAI
 
-        self._client = OpenAI(api_key=api_key, base_url=base_url, timeout=timeout)
+        self._client = OpenAI(
+            api_key=api_key,
+            base_url=base_url,
+            timeout=timeout,
+            default_headers={"X-Title": "Research desk"},  # app name shown in OpenRouter's dashboard
+        )
         self.model = model
         self.meter = meter
 
@@ -162,8 +199,8 @@ class DeepSeekLLM:
             return response
         finally:
             if self.meter is not None:
-                prompt_tokens, completion_tokens = _usage_tokens(response)
-                self.meter.record_llm(prompt_tokens, completion_tokens, time.perf_counter() - started)
+                prompt_tokens, completion_tokens, cost = _usage_tokens(response)
+                self.meter.record_llm(prompt_tokens, completion_tokens, time.perf_counter() - started, cost)
 
     def complete_json(self, system_prompt: str, user_text: str, attempts: int = 2) -> dict:
         """JSON reply; retries once if the model returns unparseable output."""

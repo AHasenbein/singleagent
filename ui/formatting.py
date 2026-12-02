@@ -3,6 +3,7 @@
 import re
 from typing import Dict, List, Optional
 
+from research_agent.dates import date_from_url
 from research_agent.types import EvidenceRecord
 
 _CITATION_GROUP = re.compile(r"\[\s*(E\d+(?:\s*[,;]\s*E\d+)*)\s*\]")
@@ -61,7 +62,8 @@ def evidence_rows(evidence_records: List[EvidenceRecord]) -> List[dict]:
             "source": record.get("source"),
             "confidence": record.get("confidence"),
             "type": record.get("source_type"),
-            "date": record.get("publication_date"),
+            # Older records predate date capture; fall back to a date in the URL.
+            "date": record.get("publication_date") or date_from_url(record.get("url")),
             "company": record.get("related_company"),
             "evidence": record.get("evidence"),
             "url": record.get("url"),

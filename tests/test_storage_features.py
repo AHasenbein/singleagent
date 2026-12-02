@@ -157,7 +157,7 @@ def test_settings_workspace_privacy_and_prices(monkeypatch):
         monkeypatch.delenv(name, raising=False)
     settings = Settings.from_env()
     assert settings.workspace == "default" and settings.private_sessions is False
-    assert settings.llm_input_price_per_m == 0.27 and settings.llm_output_price_per_m == 1.10
+    assert settings.llm_input_price_per_m == 0.12 and settings.llm_output_price_per_m == 0.17
 
     monkeypatch.setenv("RESEARCH_WORKSPACE", "team-a")
     monkeypatch.setenv("RESEARCH_PRIVATE_SESSIONS", "true")
@@ -165,4 +165,4 @@ def test_settings_workspace_privacy_and_prices(monkeypatch):
     monkeypatch.setenv("LLM_OUTPUT_PRICE_PER_M", "not-a-number")
     settings = Settings.from_env()
     assert settings.workspace == "team-a" and settings.private_sessions is True
-    assert settings.llm_input_price_per_m == 0.5 and settings.llm_output_price_per_m == 1.10
+    assert settings.llm_input_price_per_m == 0.5 and settings.llm_output_price_per_m == 0.17

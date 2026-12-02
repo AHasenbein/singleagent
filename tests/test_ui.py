@@ -25,9 +25,27 @@ def app(tmp_path, monkeypatch):
             at.text_area(key="question").input(QUESTION).run()
             at.button(key="run").click().run()
             assert not at.exception, at.exception
+            at = wait_for_job(at)
         return at
     yield start
     st.cache_resource.clear()
+
+
+def wait_for_job(at, timeout=20.0):
+    """Rerun the page (as its 1s fragment would) until the background run settles."""
+    import time as _time
+
+    deadline = _time.time() + timeout
+    while _time.time() < deadline:
+        status = at.session_state["job_status"] if "job_status" in at.session_state else "idle"
+        if status != "running":
+            at.run()  # one more pass so a finished run opens (or an error renders)
+            assert not at.exception, at.exception
+            return at
+        _time.sleep(0.1)
+        at.run()
+        assert not at.exception, at.exception
+    raise AssertionError("background research run did not finish")
 
 
 def _ask(at, text):
@@ -187,3 +205,35 @@ def test_pipeline_error_on_worker_thread_is_reported(app):
 
     at = app(FakeLLM(planner=broken_plan))
     assert any("planner exploded" in e.value or "Research stopped" in e.value for e in at.error)
+
+
+def test_browse_previous_report_while_new_run_continues(app):
+    import time as _time
+
+    llm = FakeLLM()
+    at = app(llm)  # report #1 exists
+
+    def slow_plan(_):
+        _time.sleep(1.5)
+        return {"tasks": [{"task": "AI chip revenue", "source_type": "web", "ticker": None}]}
+
+    llm.handlers["planner"] = slow_plan
+    at.text_area(key="question").input("A second question about AMD").run()
+    at.button(key="run").click().run()
+    assert at.session_state["job_status"] == "running"
+    assert at.button(key="run").disabled  # one run at a time
+
+    # Open the earlier report while the new run is still going.
+    at.button(key="history_1").click().run()
+    assert not at.exception, at.exception
+    assert any("Researching" in m for m in _markdown(at)), "live panel should stay visible"
+    assert any(QUESTION in m for m in _markdown(at)), "the earlier report should be open"
+
+    at = wait_for_job(at)
+    # The user was browsing, so the finished run waits for them instead of replacing the view.
+    assert any(QUESTION in m for m in _markdown(at)), "finished run must not replace the open report"
+    assert at.button(key="open_job"), "user gets an Open button instead"
+    at.button(key="open_job").click().run()
+    assert not at.exception, at.exception
+    assert any("A second question about AMD" in m for m in _markdown(at))
+    assert at.session_state["job_status"] == "idle"

@@ -15,6 +15,7 @@ from difflib import SequenceMatcher
 from typing import Dict, List, NamedTuple, Optional, Tuple
 from urllib.parse import urlparse
 
+from .dates import resolve_publication_date
 from .llm import LLM
 from .types import CoverageEntry, EvidenceRecord, ResearchItem, SourceResult
 
@@ -64,7 +65,9 @@ Rules:
   records whose evidence is not found in the source content are discarded.
 - Copy numbers, signs, units, and negations exactly as written in the source.
 - source and url must come from the supplied research.
-- Do not guess a publication date.
+- publication_date: the article's publication date ONLY if it is written in the
+  source content (e.g. "Published September 7, 2026"); otherwise null. Never
+  guess. Dates not found in the content are discarded.
 - confidence must be high, medium, or low.
 - Do not create evidence for unsupported conclusions.
 - If content_type is "metadata", the content is only an index entry (for
@@ -373,6 +376,7 @@ def clean_model_record(raw: object) -> Optional[dict]:
         "related_company": _optional_text(raw.get("related_company")),
         "report_section": _optional_text(raw.get("report_section")),
         "model_source_label": _optional_text(raw.get("source")),
+        "model_publication_date": _optional_text(raw.get("publication_date")),
     }
 
 
@@ -422,7 +426,6 @@ def extract_from_source(llm: LLM, item: ResearchItem, result: SourceResult) -> T
         stats["extraction_failed"] = True
         return [], stats
 
-    publication_date = _optional_text(result.get("published_date") or result.get("filing_date"))
     records = []
     for raw in extracted:
         try:
@@ -435,6 +438,9 @@ def extract_from_source(llm: LLM, item: ResearchItem, result: SourceResult) -> T
                 stats["ungrounded_dropped"] += 1
                 continue
             context, context_start = source_context(content, span)
+            # Tool date, else URL date, else the model's date only if it is written in the source.
+            publication_date = resolve_publication_date(
+                {**result, "content": content}, record.pop("model_publication_date", None))
             # Traceability: provenance comes from the tool result, never the model.
             record.update({
                 "source": source_label(result),

@@ -170,11 +170,11 @@ def test_build_services_wires_one_meter(monkeypatch, tmp_path):
     class StubLLM:
         def __init__(self, api_key, model=None, meter=None, timeout=60.0):
             self.meter = meter
-    monkeypatch.setattr(llm_module, "DeepSeekLLM", StubLLM)
+    monkeypatch.setattr(llm_module, "OpenRouterLLM", StubLLM)
     import research_agent.tools as tools_module
     monkeypatch.setattr(tools_module, "default_tools", lambda *args: fake_tools())
     from dataclasses import replace
-    settings = replace(Settings.from_env(), deepseek_api_key="k", tavily_api_key="k",
+    settings = replace(Settings.from_env(), openrouter_api_key="k", tavily_api_key="k",
                        db_path=str(tmp_path / "s.db"))
     services = build_services(settings)
     assert services.meter is not None and services.llm.meter is services.meter
