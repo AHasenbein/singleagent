@@ -176,7 +176,7 @@ _CSS = """
 
 /* ---------- Pipeline stages + progress ---------- */
 .st-key-pipeline { margin: 4px 0 20px; }
-.st-key-job-panel { margin: 4px 0 24px; padding: 14px 16px; border: 1px solid var(--brand-2); border-radius: 8px; background: var(--brand-wash); }
+.st-key-job-panel { margin: 8px 0 24px; }
 .job-heading { font: 600 14px/20px var(--font-ui); color: var(--ink); margin: 0 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-key-job-actions { gap: 8px; margin-top: 10px; }
 [data-testid="stProgress"] p { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
