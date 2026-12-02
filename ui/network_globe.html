@@ -186,7 +186,7 @@
         routeMaterials.push({
           material: routeMaterial,
           blue: new THREE.Color(index % 2 === 0 ? 0x59d0dc : 0x668cf0),
-          red: new THREE.Color(index % 2 === 0 ? 0xff3158 : 0xff866f),
+          red: new THREE.Color(index % 2 === 0 ? 0x7a0f1e : 0x8b1a2b),
         });
         globe.add(new THREE.Line(
           geometry,
@@ -218,10 +218,10 @@
         hubs: new THREE.Color(0xd8f7ff),
       };
       const red = {
-        network: new THREE.Color(0xff3158),
-        meridians: new THREE.Color(0xff526d),
-        nodes: new THREE.Color(0xff4162),
-        hubs: new THREE.Color(0xffd5dd),
+        network: new THREE.Color(0x7a0f1e),
+        meridians: new THREE.Color(0x6e0d1a),
+        nodes: new THREE.Color(0x8b1a2b),
+        hubs: new THREE.Color(0xc0303f),
       };
       let colorMix = researchProgress;
       const colorTarget = researchActive ? researchProgress : 0;
@@ -233,12 +233,13 @@
         const now = performance.now();
         const target = !researchActive && now < colorResetAt ? researchProgress : colorTarget;
         colorMix += (target - colorMix) * Math.min(1, colorClock.getDelta() * 2.4);
-        networkMaterial.color.copy(blue.network).lerp(red.network, colorMix);
-        meridianMaterial.color.copy(blue.meridians).lerp(red.meridians, colorMix);
-        nodeMaterial.color.copy(blue.nodes).lerp(red.nodes, colorMix);
-        hubMaterial.color.copy(blue.hubs).lerp(red.hubs, colorMix);
+        const darken = 1 - colorMix * 0.4;
+        networkMaterial.color.copy(blue.network).lerp(red.network, colorMix).multiplyScalar(darken);
+        meridianMaterial.color.copy(blue.meridians).lerp(red.meridians, colorMix).multiplyScalar(darken);
+        nodeMaterial.color.copy(blue.nodes).lerp(red.nodes, colorMix).multiplyScalar(darken);
+        hubMaterial.color.copy(blue.hubs).lerp(red.hubs, colorMix).multiplyScalar(darken);
         routeMaterials.forEach(({ material, blue: routeBlue, red: routeRed }) => {
-          material.color.copy(routeBlue).lerp(routeRed, colorMix);
+          material.color.copy(routeBlue).lerp(routeRed, colorMix).multiplyScalar(darken);
         });
         if (!motionPreference.matches) globe.rotation.y += 0.0022;
         renderer.render(scene, camera);
