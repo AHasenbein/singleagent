@@ -266,9 +266,14 @@ def main() -> None:
     st.set_page_config(page_title="Signal Research", page_icon="🔎", layout="wide")
     st.session_state.setdefault("dark_mode", True)
     apply_styles(dark_mode=st.session_state["dark_mode"])
+
+    # Mode toggle pinned to the top-right, above the hero.
+    _, toggle_col = st.columns([0.8, 0.2], vertical_alignment="center")
+    with toggle_col:
+        st.toggle("Mode", key="dark_mode")
+
     hero_copy, hero_visual = st.columns([0.64, 0.36], gap="small", vertical_alignment="center")
     with hero_copy:
-        st.toggle("Mode", key="dark_mode")
         st.markdown('<div class="workspace-kicker">SINGLE AGENT TEAM · RESEARCH INTELLIGENCE</div>', unsafe_allow_html=True)
         st.title("Signal Research")
         st.caption("Evidence-led market intelligence, from question to report.")
@@ -289,6 +294,31 @@ def main() -> None:
         record.get("url") for record in evidence_records if record.get("url")
     }
 
+    question = st.text_input(
+        "Research Question",
+        value=DEFAULT_QUESTION,
+        placeholder="What would you like to investigate?",
+    ).strip()
+
+    # Tab labels carry stored-state badges so people know where to look next.
+    source_count = len(unique_sources)
+    evidence_label = (
+        f"Evidence Ledger · {source_count} sources" if source_count else "Evidence Ledger"
+    )
+    report_label = (
+        f"Report ✓ Ready · {len(saved_reports)}" if saved_reports else "Report"
+    )
+
+    research_tab, evidence_tab, report_tab = st.tabs(
+        ["Research", evidence_label, report_label]
+    )
+    with research_tab:
+        render_research_section(question)
+    with evidence_tab:
+        render_evidence_section(question)
+    with report_tab:
+        render_report_section(question)
+
     st.markdown('<div class="section-kicker">WORKSPACE OVERVIEW</div>', unsafe_allow_html=True)
     render_metric_grid(
         [
@@ -298,24 +328,6 @@ def main() -> None:
         ],
         "overview-grid",
     )
-
-    question = st.text_area(
-        "Research Question",
-        value=DEFAULT_QUESTION,
-        height=72,
-        placeholder="What would you like to investigate?",
-    ).strip()
-    st.caption("This question is shared across all three workflows.")
-
-    research_tab, evidence_tab, report_tab = st.tabs(
-        ["Research", "Evidence Ledger", "Report"]
-    )
-    with research_tab:
-        render_research_section(question)
-    with evidence_tab:
-        render_evidence_section(question)
-    with report_tab:
-        render_report_section(question)
 
 
 if __name__ == "__main__":

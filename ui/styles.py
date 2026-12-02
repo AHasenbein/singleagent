@@ -8,43 +8,77 @@ def apply_styles(dark_mode: bool = False) -> None:
         """
         <style>
         :root {
-            --ink: #172d45;
-            --muted: #58718a;
-            --blue: #1769aa;
-            --blue-deep: #124d80;
-            --line: rgba(105, 145, 177, 0.25);
-            --glass: rgba(255, 255, 255, 0.66);
-            --glass-strong: rgba(255, 255, 255, 0.84);
-            --shadow: 0 16px 38px rgba(37, 76, 110, 0.08);
+            --ink: #0d2236;
+            --muted: #3f5870;
+            --blue: #0f5a97;
+            --blue-deep: #0a3d66;
+            --accent: #1b74c4;
+            --accent-strong: #0f5a97;
+            --accent-red: #d5324a;
+            --line: rgba(66, 102, 134, 0.38);
+            --glass: rgba(255, 255, 255, 0.78);
+            --glass-strong: rgba(255, 255, 255, 0.95);
+            --shadow: 0 16px 40px rgba(20, 52, 83, 0.16);
         }
         .stApp {
             color: var(--ink);
+            /* Aurora base: drifting color blobs over a soft gradient. */
+            --aurora-1: rgba(119,170,205,.5);
+            --aurora-2: rgba(70,130,180,.34);
+            --aurora-3: rgba(170,200,224,.44);
+            --grid-line: rgba(86,124,153,.14);
+            --base-top: #dce5ec;
+            --base-mid: #f3f8fb;
+            --base-bot: #d8e2e9;
             background:
-                linear-gradient(112deg, transparent 12%, rgba(255,255,255,.82) 23%, rgba(179,197,211,.44) 30%, rgba(250,253,255,.88) 37%, rgba(133,166,190,.3) 44%, rgba(255,255,255,.72) 51%, transparent 63%),
-                radial-gradient(ellipse at 22% 30%, rgba(255,255,255,.94), transparent 40%),
-                radial-gradient(ellipse at 78% 68%, rgba(119,170,205,.28), transparent 42%),
-                repeating-linear-gradient(0deg, transparent 0 54px, rgba(86,124,153,.045) 55px),
-                repeating-linear-gradient(90deg, transparent 0 54px, rgba(86,124,153,.045) 55px),
-                linear-gradient(145deg, #dce5ec, #f8fbfd 42%, #d8e2e9 73%, #edf3f7);
-            background-size: 220% 220%, 150% 150%, 160% 160%, 100% 100%, 100% 100%, 100% 100%;
-            background-position: 0% 50%, 0% 0%, 100% 100%, center, center, center;
+                radial-gradient(42% 48% at 20% 24%, var(--aurora-1), transparent 60%),
+                radial-gradient(46% 52% at 82% 30%, var(--aurora-2), transparent 62%),
+                radial-gradient(50% 55% at 60% 82%, var(--aurora-3), transparent 64%),
+                linear-gradient(160deg, var(--base-top), var(--base-mid) 48%, var(--base-bot));
+            background-size: 180% 180%, 200% 200%, 190% 190%, 100% 100%;
+            background-position: 0% 50%, 100% 0%, 50% 100%, center;
             background-attachment: fixed;
-            animation: silver-drift 34s ease-in-out infinite alternate;
+            animation: aurora-drift 32s ease-in-out infinite alternate;
             will-change: background-position;
+            overflow-x: hidden;
         }
-        @keyframes silver-drift {
-            from { background-position: 0% 50%, 0% 0%, 100% 100%, center, center, center; }
-            to { background-position: 100% 50%, 100% 30%, 0% 70%, center, center, center; }
+        /* Moving perspective grid layer for a 3D floor/space feel. */
+        .stApp::before {
+            content: "";
+            position: fixed;
+            inset: -30% -10% -10%;
+            z-index: 0;
+            pointer-events: none;
+            background:
+                repeating-linear-gradient(0deg, transparent 0 58px, var(--grid-line) 59px 60px),
+                repeating-linear-gradient(90deg, transparent 0 58px, var(--grid-line) 59px 60px);
+            background-size: 60px 60px;
+            transform: perspective(540px) rotateX(58deg) translateY(0);
+            transform-origin: 50% 100%;
+            opacity: .5;
+            mask-image: linear-gradient(to top, #000 8%, transparent 62%);
+            -webkit-mask-image: linear-gradient(to top, #000 8%, transparent 62%);
+            animation: grid-flow 18s linear infinite;
+            will-change: transform, background-position;
         }
-        [data-testid="stAppViewContainer"] { background: transparent; }
+        @keyframes aurora-drift {
+            0% { background-position: 0% 50%, 100% 0%, 50% 100%, center; }
+            50% { background-position: 60% 40%, 40% 30%, 30% 70%, center; }
+            100% { background-position: 100% 50%, 0% 60%, 70% 40%, center; }
+        }
+        @keyframes grid-flow {
+            from { background-position: 0 0, 0 0; }
+            to { background-position: 0 60px, 60px 0; }
+        }
+        [data-testid="stAppViewContainer"] { background: transparent; position: relative; z-index: 1; }
         [data-testid="stHeader"] {
             background: rgba(239, 246, 251, 0.56);
             backdrop-filter: blur(16px);
         }
         .block-container {
             max-width: 1440px;
-            padding-top: 3rem;
-            padding-bottom: 4rem;
+            padding-top: 1.8rem;
+            padding-bottom: 3.5rem;
             animation: arrive 420ms ease-out both;
         }
         @keyframes arrive {
@@ -74,14 +108,14 @@ def apply_styles(dark_mode: bool = False) -> None:
             text-shadow: 0 0 8px rgba(0,183,220,.22), 0 5px 24px rgba(23,105,170,.25);
         }
         .stApp [data-testid="stCaptionContainer"] {
-            color: var(--muted);
+            color: #2b4056;
             font-size: 1.02rem;
             line-height: 1.5;
         }
         .workspace-kicker, .section-kicker {
-            color: var(--blue);
-            font-size: 0.72rem;
-            font-weight: 750;
+            color: var(--blue-deep);
+            font-size: 0.75rem;
+            font-weight: 800;
             line-height: 1.4;
             letter-spacing: 0.08em;
         }
@@ -102,12 +136,11 @@ def apply_styles(dark_mode: bool = False) -> None:
             justify-content: center;
             gap: 0.28rem;
             padding: 0.65rem 0.95rem;
-            border: 1px solid rgba(255,255,255,.92);
+            border: 1px solid var(--line);
             border-radius: 10px;
-            background: linear-gradient(145deg, var(--glass-strong), rgba(230,241,249,.72));
-            box-shadow: var(--shadow), inset 0 1px 0 rgba(255,255,255,.92);
-            backdrop-filter: blur(14px);
-            -webkit-backdrop-filter: blur(14px);
+            /* Flattened: solid card fill over the animated background so tiles pop. */
+            background: #ffffff;
+            box-shadow: var(--shadow);
         }
         .metric-label {
             overflow-wrap: anywhere;
@@ -126,12 +159,14 @@ def apply_styles(dark_mode: bool = False) -> None:
 
         [data-testid="stCheckbox"]:has(input[aria-label="Mode"]) {
             position: relative;
-            top: -1.25rem;
+            top: 0;
             z-index: 4;
             display: flex;
             width: 100%;
             justify-content: flex-end;
-            padding-bottom: 0.25rem;
+            align-items: center;
+            margin-top: -0.4rem;
+            margin-bottom: -1.2rem;
         }
         [data-testid="stCheckbox"]:has(input[aria-label="Mode"]) [data-testid="stWidgetLabel"] p {
             color: var(--muted) !important;
@@ -172,17 +207,23 @@ def apply_styles(dark_mode: bool = False) -> None:
             box-shadow: 0 0 8px rgba(98,197,214,.36);
         }
 
-        .stTextArea textarea {
-            min-height: 7.5rem;
+        .stTextArea textarea,
+        .stTextInput input {
             color: var(--ink);
-            background: rgba(255,255,255,.78);
-            border: 1px solid rgba(105,145,177,.34);
+            background: rgba(255,255,255,.82);
+            border: 1px solid var(--line);
             border-radius: 9px;
             box-shadow: inset 0 1px 2px rgba(25,59,88,.04);
         }
-        .stTextArea textarea:focus {
-            border-color: rgba(23,105,170,.72);
-            box-shadow: 0 0 0 3px rgba(23,105,170,.12);
+        .stTextInput input {
+            min-height: 3rem;
+            padding: 0 0.9rem;
+            font-size: 1rem;
+        }
+        .stTextArea textarea:focus,
+        .stTextInput input:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(27,116,196,.16);
         }
         .stButton > button {
             min-height: 3rem;
@@ -201,10 +242,10 @@ def apply_styles(dark_mode: bool = False) -> None:
             color: var(--blue-deep);
         }
         .stButton > button[kind="primary"], [data-testid="stBaseButton-primary"] {
-            background: linear-gradient(135deg, #247fbd, #155f9b);
-            border-color: #1c6da8;
+            background: linear-gradient(135deg, var(--accent), var(--accent-strong));
+            border-color: var(--accent-strong);
             color: #fff;
-            box-shadow: 0 7px 18px rgba(27,96,149,.2);
+            box-shadow: 0 7px 20px rgba(15,90,151,.28);
         }
         .stButton > button[kind="primary"]:hover, [data-testid="stBaseButton-primary"]:hover {
             background: linear-gradient(135deg, #2d8bc8, #1769aa);
@@ -219,10 +260,12 @@ def apply_styles(dark_mode: bool = False) -> None:
         [data-baseweb="tab"] {
             height: 3.45rem;
             color: var(--muted);
-            font-weight: 600;
+            font-weight: 700;
+            font-size: 1.02rem;
         }
-        [data-baseweb="tab"][aria-selected="true"] { color: var(--blue-deep); }
-        [data-baseweb="tab-highlight"] { height: 3px; background: var(--blue); }
+        [data-baseweb="tab"]:hover { color: var(--accent-strong); }
+        [data-baseweb="tab"][aria-selected="true"] { color: var(--accent-strong); }
+        [data-baseweb="tab-highlight"] { height: 3px; background: var(--accent); }
 
         [data-testid="stProgress"] [role="progressbar"] {
             overflow: hidden;
@@ -323,6 +366,7 @@ def apply_styles(dark_mode: bool = False) -> None:
         }
         @media (prefers-reduced-motion: reduce) {
             .stApp, .block-container { animation: none; }
+            .stApp::before { animation: none; }
             .stApp h1 { transition: none; background-position: 40% 50%; }
             .workflow-step, [data-testid="stProgress"] [role="progressbar"] > div { transition: none; }
             .workflow-step.is-active .workflow-step-marker { animation: none; }
@@ -349,27 +393,30 @@ def apply_styles(dark_mode: bool = False) -> None:
             }
             .stApp {
                 color: var(--ink);
-                background:
-                    linear-gradient(112deg, transparent 12%, rgba(196,224,240,.045) 23%, rgba(109,143,164,.085) 31%, rgba(220,239,249,.055) 39%, rgba(66,104,128,.1) 48%, transparent 64%),
-                    radial-gradient(ellipse at 18% 16%, rgba(76,128,159,.12), transparent 38%),
-                    radial-gradient(ellipse at 86% 74%, rgba(35,101,139,.13), transparent 42%),
-                    repeating-linear-gradient(0deg, transparent 0 54px, rgba(160,197,217,.022) 55px),
-                    repeating-linear-gradient(90deg, transparent 0 54px, rgba(160,197,217,.022) 55px),
-                    linear-gradient(145deg, #171b20, #20262c 45%, #171d22 76%, #252d34);
+                /* Re-tint the shared aurora + grid layers for dark mode. */
+                --aurora-1: rgba(76,128,159,.3);
+                --aurora-2: rgba(35,101,139,.32);
+                --aurora-3: rgba(60,110,150,.26);
+                --grid-line: rgba(160,197,217,.07);
+                --base-top: #141920;
+                --base-mid: #1c232b;
+                --base-bot: #11161b;
             }
+            .stApp::before { opacity: .62; }
             [data-testid="stHeader"] { background: rgba(20,27,33,.82); color: var(--ink); }
             .stApp h1, .stApp h2, .stApp h3 { color: var(--ink); }
             .stApp h1 { background-image: linear-gradient(100deg, #a8c9d2 0%, #67bdcb 24%, #879cbf 50%, #6eb4b6 76%, #d0dde0 100%); }
             .stApp h1:hover { text-shadow: 0 0 10px rgba(75,204,239,.22), 0 5px 22px rgba(59,141,212,.2); }
-            .stApp [data-testid="stCaptionContainer"] { color: var(--muted); }
-            .workspace-kicker, .section-kicker { color: #77becb; }
+            .stApp [data-testid="stCaptionContainer"] { color: #c3d2dd; }
+            .workspace-kicker, .section-kicker { color: #8ad3df; }
             .metric-tile {
-                border-color: rgba(188,219,236,.13);
-                background: linear-gradient(145deg, rgba(43,50,56,.9), rgba(31,38,44,.92));
-                box-shadow: 0 14px 36px rgba(0,0,0,.17), inset 0 1px 0 rgba(230,246,255,.06);
+                border-color: rgba(188,219,236,.16);
+                /* Flattened solid card so tiles pop against the animated background. */
+                background: #242b32;
+                box-shadow: 0 14px 36px rgba(0,0,0,.24);
             }
-            .stTextArea textarea { color: #e3eaee; background: rgba(30,37,43,.96); border-color: rgba(154,185,204,.24); }
-            .stTextArea textarea:focus { border-color: rgba(91,205,235,.58); box-shadow: 0 0 0 3px rgba(62,177,219,.12); }
+            .stTextArea textarea, .stTextInput input { color: #e3eaee; background: rgba(30,37,43,.96); border-color: rgba(154,185,204,.24); }
+            .stTextArea textarea:focus, .stTextInput input:focus { border-color: rgba(91,205,235,.58); box-shadow: 0 0 0 3px rgba(62,177,219,.12); }
             .stButton > button { color: #d4e0e5; background: rgba(43,51,58,.86); border-color: rgba(157,189,209,.22); }
             .stButton > button:hover { color: #eff8fa; border-color: rgba(102,210,239,.48); }
             .stButton > button[kind="primary"], [data-testid="stBaseButton-primary"] {
