@@ -267,12 +267,12 @@ def render_network_globe(active: bool = False, progress: float = 0.0) -> None:
     globe_html = globe_html.replace("__RESEARCH_PROGRESS__", f"{max(0.0, min(progress, 1.0)):.3f}")
     globe_slot = _GLOBE_SLOT
     if globe_slot is None:
-        components.html(globe_html, height=320, scrolling=False)
+        components.html(globe_html, height=300, scrolling=False)
         return
 
     globe_slot.empty()
     with globe_slot.container():
-        components.html(globe_html, height=320, scrolling=False)
+        components.html(globe_html, height=300, scrolling=False)
 
 
 def main() -> None:
@@ -280,14 +280,14 @@ def main() -> None:
     st.session_state.setdefault("dark_mode", True)
     apply_styles(dark_mode=st.session_state["dark_mode"])
 
-    # Mode toggle pinned to the top-right, above the hero.
-    _, toggle_col = st.columns([0.8, 0.2], vertical_alignment="center")
+    # Mode toggle pinned to the top-left, above the hero.
+    toggle_col, _ = st.columns([0.2, 0.8], vertical_alignment="center")
     with toggle_col:
         st.toggle("Mode", key="dark_mode")
 
     hero_copy, hero_visual = st.columns([0.64, 0.36], gap="small", vertical_alignment="center")
     with hero_copy:
-        st.markdown('<div class="workspace-kicker">SINGLE AGENT TEAM · RESEARCH INTELLIGENCE</div>', unsafe_allow_html=True)
+        st.markdown('<div class="hero-copy"><div class="workspace-kicker">SINGLE AGENT TEAM · RESEARCH INTELLIGENCE</div></div>', unsafe_allow_html=True)
         st.title("Signal Research")
         st.caption("Evidence-led market intelligence, from question to report.")
     with hero_visual:
@@ -321,17 +321,8 @@ def main() -> None:
                 placeholder="What would you like to investigate?",
             ).strip()
 
-        # Tab labels carry stored-state badges so people know where to look next.
-        source_count = len(unique_sources)
-        evidence_label = (
-            f"Evidence Ledger · {source_count} sources" if source_count else "Evidence Ledger"
-        )
-        report_label = (
-            f"Report ✓ Ready · {len(saved_reports)}" if saved_reports else "Report"
-        )
-
         research_tab, evidence_tab, report_tab = st.tabs(
-            ["Research", evidence_label, report_label]
+            ["Research", "Evidence Ledger", "Report"]
         )
         with research_tab:
             render_research_section(question)

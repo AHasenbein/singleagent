@@ -91,8 +91,8 @@ def apply_styles(dark_mode: bool = False) -> None:
         }
         .block-container {
             max-width: 1440px;
-            padding-top: 1.8rem;
-            padding-bottom: 3.5rem;
+            padding-top: 1.6rem;
+            padding-bottom: 2.5rem;
             animation: arrive 420ms ease-out both;
         }
         @keyframes arrive {
@@ -100,6 +100,9 @@ def apply_styles(dark_mode: bool = False) -> None:
             to { opacity: 1; transform: translateY(0); }
         }
         .stApp h1, .stApp h2, .stApp h3 { color: var(--ink); }
+        /* Hide Streamlit's header anchor-link glyph that appears beside titles. */
+        .stApp h1 a, .stApp h2 a, .stApp h3 a,
+        [data-testid="stHeaderActionElements"] { display: none !important; }
         .stApp h1 {
             font-family: "Avenir Next", "Segoe UI", sans-serif;
             font-size: 2.55rem;
@@ -174,13 +177,13 @@ def apply_styles(dark_mode: bool = False) -> None:
 
         [data-testid="stCheckbox"]:has(input[aria-label="Mode"]) {
             position: relative;
-            top: 0;
+            top: 0.9rem;
             z-index: 4;
             display: flex;
             width: 100%;
-            justify-content: flex-end;
+            justify-content: flex-start;
             align-items: center;
-            margin-top: -0.4rem;
+            margin-top: 0.2rem;
             margin-bottom: -1.2rem;
         }
         [data-testid="stCheckbox"]:has(input[aria-label="Mode"]) [data-testid="stWidgetLabel"] p {
@@ -244,33 +247,59 @@ def apply_styles(dark_mode: bool = False) -> None:
         /* Centered focal column: input, progress/stage area and results read
            as one narrow, intentional stack while the hero stays full width.
            The st.container() carrying the .focal-anchor marker is centered. */
+        /* Option A: one LEFT-aligned column. Hero, input card, tabs and button
+           all share the same left edge and width, so nothing floats or offsets. */
         .st-key-focal-column {
             max-width: var(--focal-width);
-            margin-inline: auto;
-            margin-top: var(--sp-4);
+            margin-inline: 0;
+            margin-top: -1.5rem;
         }
+        /* Tabs + Run button align flush to the card's left edge (no stray inset). */
+        .st-key-focal-column [data-baseweb="tab-list"],
+        .st-key-focal-column .stTabs,
+        .st-key-focal-column .stButton {
+            padding-left: 0;
+            padding-right: 0;
+        }
+        .st-key-focal-column .stTabs { margin-top: var(--sp-2); }
 
         /* Input "card": the Research Question field reads as one flat rounded
            surface. .st-key-input-card is the stable class Streamlit adds for
            the keyed st.container(), so the native widget stays interactive. */
+        /* Seamless: no outer card rectangle — the field sits directly on the page. */
         .st-key-input-card {
-            padding: var(--sp-3);
-            border: var(--border-hair);
-            border-radius: var(--radius-card);
-            background: #ffffff;
-            box-shadow: var(--shadow-card);
+            padding: 0;
+            border: none;
+            border-radius: 0;
+            background: transparent;
+            box-shadow: none;
         }
         /* The dominant control: larger, generous padding, soft shadow, blue
            focus glow so the eye lands here after the title. */
+        /* Seamless full-width field: no pill outline at rest, fills the column
+           so its right edge aligns with the tabs and cards below. */
+        .st-key-input-card,
+        .st-key-input-card .stTextInput,
+        .st-key-input-card .stTextInput > div {
+            width: 100%;
+        }
+        /* Uniform Research Question field: full width, consistent fill,
+           crisp hairline border all around, soft shadow, clean focus ring. */
         .st-key-input-card .stTextInput input {
+            width: 100%;
             min-height: 3.5rem;
             padding: 0 var(--sp-2);
             font-size: 1.12rem;
             border-radius: var(--radius-soft);
+            border: 1px solid var(--line);
+            background: var(--glass-strong);
             box-shadow: var(--shadow-soft);
         }
+        .st-key-input-card .stTextInput input::placeholder { color: var(--muted); opacity: .8; }
+        .st-key-input-card .stTextInput input:hover { border-color: rgba(66,102,134,.28); }
         .st-key-input-card .stTextInput input:focus {
-            box-shadow: 0 0 0 3px rgba(27,116,196,.2), var(--shadow-soft);
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(27,116,196,.16), var(--shadow-soft);
         }
 
         /* Styled empty states for the Evidence Ledger and Report tabs. */
@@ -491,30 +520,33 @@ def apply_styles(dark_mode: bool = False) -> None:
                 background: rgba(18,26,46,.78);
                 box-shadow: 0 14px 40px rgba(0,0,0,.4);
             }
-            /* Dark navy surfaces for the input card + empty states. */
-            .st-key-input-card,
+            /* Dark navy surface for empty states (input card stays seamless). */
             .empty-state {
                 background: rgba(18,26,46,.82);
                 border-color: rgba(120,150,200,.18);
                 box-shadow: 0 16px 44px rgba(0,0,0,.42);
             }
+            .st-key-input-card { background: transparent; border: none; box-shadow: none; }
             .empty-state-text { color: var(--muted); }
-            .stTextArea textarea, .stTextInput input { color: #eaf0f7; background: rgba(12,18,34,.92); border-color: rgba(120,150,200,.26); }
-            .stTextArea textarea:focus, .stTextInput input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(34,211,238,.22); }
+            .stTextArea textarea, .stTextInput input { color: #eaf0f7; background: rgba(255,255,255,.05); border-color: rgba(120,150,200,.18); }
+            .stTextArea textarea:focus, .stTextInput input:focus { border-color: rgba(34,211,238,.6); box-shadow: 0 0 0 3px rgba(34,211,238,.18); }
+            .st-key-input-card .stTextInput input { color: #eaf0f7 !important; background: rgba(255,255,255,.05); border-color: rgba(120,150,200,.18); box-shadow: 0 6px 20px rgba(0,0,0,.28); }
+            .st-key-input-card .stTextInput input:hover { border-color: rgba(120,150,200,.3); }
+            .st-key-input-card .stTextInput input::placeholder { color: var(--muted); }
             .stButton > button { color: #cfe0f5; background: rgba(24,34,56,.86); border-color: rgba(120,150,200,.24); }
             .stButton > button:hover { color: #eef5ff; border-color: rgba(59,130,246,.6); }
             .stButton > button[kind="primary"], [data-testid="stBaseButton-primary"] {
                 color: #fff;
-                /* Indigo/violet primary (per mock). */
-                background: linear-gradient(135deg, #5b5bf0, #6d4be0);
-                border-color: rgba(123,110,240,.7);
-                box-shadow: 0 8px 24px rgba(91,91,240,.35);
+                /* Pink/magenta primary. */
+                background: linear-gradient(135deg, #ff5ea0, #e0348a);
+                border-color: rgba(255,94,160,.7);
+                box-shadow: 0 8px 24px rgba(224,52,138,.35);
             }
             .stButton > button[kind="primary"]:hover, [data-testid="stBaseButton-primary"]:hover {
                 color: #fff;
-                background: linear-gradient(135deg, #6a6af5, #7a58ea);
-                border-color: #8a7bff;
-                box-shadow: 0 10px 30px rgba(91,91,240,.5);
+                background: linear-gradient(135deg, #ff72af, #f0479a);
+                border-color: #ff7eb3;
+                box-shadow: 0 10px 30px rgba(224,52,138,.5);
             }
             [data-baseweb="tab-list"] { border-bottom-color: rgba(120,150,200,.22); }
             [data-baseweb="tab"] { color: var(--muted); }

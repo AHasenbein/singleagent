@@ -212,10 +212,10 @@
 
       const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
       const blue = {
-        network: new THREE.Color(0x56a8d1),
-        meridians: new THREE.Color(0x7ca9c4),
-        nodes: new THREE.Color(0x287eae),
-        hubs: new THREE.Color(0xd8f7ff),
+        network: new THREE.Color(0x5fd0ee),
+        meridians: new THREE.Color(0x8fc6dd),
+        nodes: new THREE.Color(0x3aa8dc),
+        hubs: new THREE.Color(0xe6fbff),
       };
       const red = {
         network: new THREE.Color(0xff2d55),
@@ -230,11 +230,11 @@
 
       // Idle (calm blue) opacities, restored when colorMix eases back to 0.
       const idleOpacity = {
-        network: 0.34,
-        meridians: 0.17,
-        nodes: 0.86,
-        hubs: 0.98,
-        surface: 0.13,
+        network: 0.52,
+        meridians: 0.3,
+        nodes: 0.95,
+        hubs: 1.0,
+        surface: 0.18,
       };
       const idleSize = { nodes: nodeMaterial.size, hubs: hubMaterial.size };
       const idleRimIntensity = rimLight.intensity;
