@@ -9,7 +9,7 @@ def apply_styles(dark_mode: bool = False) -> None:
         <style>
         :root {
             --ink: #0d2236;
-            --muted: #3f5870;
+            --muted: #35506a;
             --blue: #0f5a97;
             --blue-deep: #0a3d66;
             --accent: #1b74c4;
@@ -19,6 +19,20 @@ def apply_styles(dark_mode: bool = False) -> None:
             --glass: rgba(255, 255, 255, 0.78);
             --glass-strong: rgba(255, 255, 255, 0.95);
             --shadow: 0 16px 40px rgba(20, 52, 83, 0.16);
+            /* 8-point spacing scale — use only these for new margins/padding/gaps. */
+            --sp-1: 8px;
+            --sp-2: 16px;
+            --sp-3: 24px;
+            --sp-4: 48px;
+            --sp-5: 96px;
+            /* Shared depth + shape tokens. */
+            --radius-card: 18px;
+            --radius-soft: 12px;
+            --shadow-soft: 0 8px 30px rgba(30, 60, 120, 0.08);
+            --shadow-card: 0 14px 40px rgba(30, 60, 120, 0.1);
+            --border-hair: 1px solid rgba(66, 102, 134, 0.08);
+            /* Width of the centered focal column (brief: ~860px). */
+            --focal-width: 860px;
         }
         .stApp {
             color: var(--ink);
@@ -108,7 +122,7 @@ def apply_styles(dark_mode: bool = False) -> None:
             text-shadow: 0 0 8px rgba(0,183,220,.22), 0 5px 24px rgba(23,105,170,.25);
         }
         .stApp [data-testid="stCaptionContainer"] {
-            color: #2b4056;
+            color: #203853;
             font-size: 1.02rem;
             line-height: 1.5;
         }
@@ -127,6 +141,7 @@ def apply_styles(dark_mode: bool = False) -> None:
             grid-template-columns: repeat(3, minmax(0, 1fr));
             gap: 0.85rem;
             width: 100%;
+            animation: rise-in 320ms ease-out both;
         }
         .metric-tile {
             display: flex;
@@ -225,6 +240,62 @@ def apply_styles(dark_mode: bool = False) -> None:
             border-color: var(--accent);
             box-shadow: 0 0 0 3px rgba(27,116,196,.16);
         }
+
+        /* Centered focal column: input, progress/stage area and results read
+           as one narrow, intentional stack while the hero stays full width.
+           The st.container() carrying the .focal-anchor marker is centered. */
+        .st-key-focal-column {
+            max-width: var(--focal-width);
+            margin-inline: auto;
+            margin-top: var(--sp-4);
+        }
+
+        /* Input "card": the Research Question field reads as one flat rounded
+           surface. .st-key-input-card is the stable class Streamlit adds for
+           the keyed st.container(), so the native widget stays interactive. */
+        .st-key-input-card {
+            padding: var(--sp-3);
+            border: var(--border-hair);
+            border-radius: var(--radius-card);
+            background: #ffffff;
+            box-shadow: var(--shadow-card);
+        }
+        /* The dominant control: larger, generous padding, soft shadow, blue
+           focus glow so the eye lands here after the title. */
+        .st-key-input-card .stTextInput input {
+            min-height: 3.5rem;
+            padding: 0 var(--sp-2);
+            font-size: 1.12rem;
+            border-radius: var(--radius-soft);
+            box-shadow: var(--shadow-soft);
+        }
+        .st-key-input-card .stTextInput input:focus {
+            box-shadow: 0 0 0 3px rgba(27,116,196,.2), var(--shadow-soft);
+        }
+
+        /* Styled empty states for the Evidence Ledger and Report tabs. */
+        .empty-state {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: var(--sp-1);
+            margin: var(--sp-2) auto;
+            padding: var(--sp-4) var(--sp-3);
+            max-width: 520px;
+            text-align: center;
+            border: var(--border-hair);
+            border-radius: var(--radius-card);
+            background: #ffffff;
+            box-shadow: var(--shadow-soft);
+            animation: rise-in 300ms ease-out both;
+        }
+        .empty-state-glyph { font-size: 1.9rem; line-height: 1; opacity: .85; }
+        .empty-state-text { color: var(--muted); font-size: 0.98rem; line-height: 1.45; }
+
+        @keyframes rise-in {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
         .stButton > button {
             min-height: 3rem;
             border-radius: 8px;
@@ -295,6 +366,7 @@ def apply_styles(dark_mode: bool = False) -> None:
             font-size: 0.82rem;
             line-height: 1.2;
             transition: background 180ms ease, border-color 180ms ease, color 180ms ease;
+            animation: rise-in 300ms ease-out both;
         }
         .workflow-step-marker {
             display: grid;
@@ -370,6 +442,7 @@ def apply_styles(dark_mode: bool = False) -> None:
             .stApp h1 { transition: none; background-position: 40% 50%; }
             .workflow-step, [data-testid="stProgress"] [role="progressbar"] > div { transition: none; }
             .workflow-step.is-active .workflow-step-marker { animation: none; }
+            .workflow-step, .metric-grid, .empty-state { animation: none; }
             [data-testid="stCheckbox"] label[data-baseweb="checkbox"]:has(input[aria-label="Mode"]) > div:first-child::after { transition: none; }
         }
         </style>
@@ -415,6 +488,14 @@ def apply_styles(dark_mode: bool = False) -> None:
                 background: #242b32;
                 box-shadow: 0 14px 36px rgba(0,0,0,.24);
             }
+            /* Dark surfaces for the input card + empty states (replace light #fff). */
+            .st-key-input-card,
+            .empty-state {
+                background: #242b32;
+                border-color: rgba(188,219,236,.16);
+                box-shadow: 0 14px 36px rgba(0,0,0,.24);
+            }
+            .empty-state-text { color: var(--muted); }
             .stTextArea textarea, .stTextInput input { color: #e3eaee; background: rgba(30,37,43,.96); border-color: rgba(154,185,204,.24); }
             .stTextArea textarea:focus, .stTextInput input:focus { border-color: rgba(91,205,235,.58); box-shadow: 0 0 0 3px rgba(62,177,219,.12); }
             .stButton > button { color: #d4e0e5; background: rgba(43,51,58,.86); border-color: rgba(157,189,209,.22); }

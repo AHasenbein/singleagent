@@ -178,9 +178,9 @@ def render_evidence_section(question: str) -> None:
     if stored_records:
         render_dashboard(stored_records)
         st.dataframe(stored_records, width="stretch", hide_index=True)
+        st.caption(f"{len(stored_records)} records · SQLite: {store.db_path}")
     else:
-        st.info("No evidence has been saved yet. Build a ledger to get started.")
-    st.caption(f"{len(stored_records)} records · SQLite: {store.db_path}")
+        render_empty_state("🔗", "Run a research question to see sources here.")
 
 
 def render_dashboard(evidence_records: List[EvidenceRecord]) -> None:
@@ -207,6 +207,14 @@ def render_dashboard(evidence_records: List[EvidenceRecord]) -> None:
     )
 
 
+def render_empty_state(glyph: str, message: str) -> None:
+    st.markdown(
+        f'<div class="empty-state"><span class="empty-state-glyph">{glyph}</span>'
+        f'<span class="empty-state-text">{message}</span></div>',
+        unsafe_allow_html=True,
+    )
+
+
 def render_metric_grid(metrics: List[tuple], class_name: str) -> None:
     tiles = "".join(
         f'<div class="metric-tile"><span class="metric-label">{label}</span>'
@@ -220,7 +228,12 @@ def render_metric_grid(metrics: List[tuple], class_name: str) -> None:
 
 
 def render_report_section(question: str) -> None:
-    if not st.button("Generate report", type="primary", disabled=not question):
+    run = st.button("Generate report", type="primary", disabled=not question)
+    if not run:
+        if not _services().store.load_reports():
+            render_empty_state(
+                "📄", "Run the report workflow to generate your first report."
+            )
         return
 
     try:
@@ -294,30 +307,38 @@ def main() -> None:
         record.get("url") for record in evidence_records if record.get("url")
     }
 
-    question = st.text_input(
-        "Research Question",
-        value=DEFAULT_QUESTION,
-        placeholder="What would you like to investigate?",
-    ).strip()
+    # Centered focal column: input card, progress/stages and results read as
+    # one narrow, intentional stack (the hero above stays full width). The
+    # 'key' gives each container a stable st-key-* class for CSS targeting.
+    focal = st.container(key="focal-column")
+    with focal:
+        # Input "card": the dominant Research Question control on a flat surface.
+        input_card = st.container(key="input-card")
+        with input_card:
+            question = st.text_input(
+                "Research Question",
+                value=DEFAULT_QUESTION,
+                placeholder="What would you like to investigate?",
+            ).strip()
 
-    # Tab labels carry stored-state badges so people know where to look next.
-    source_count = len(unique_sources)
-    evidence_label = (
-        f"Evidence Ledger · {source_count} sources" if source_count else "Evidence Ledger"
-    )
-    report_label = (
-        f"Report ✓ Ready · {len(saved_reports)}" if saved_reports else "Report"
-    )
+        # Tab labels carry stored-state badges so people know where to look next.
+        source_count = len(unique_sources)
+        evidence_label = (
+            f"Evidence Ledger · {source_count} sources" if source_count else "Evidence Ledger"
+        )
+        report_label = (
+            f"Report ✓ Ready · {len(saved_reports)}" if saved_reports else "Report"
+        )
 
-    research_tab, evidence_tab, report_tab = st.tabs(
-        ["Research", evidence_label, report_label]
-    )
-    with research_tab:
-        render_research_section(question)
-    with evidence_tab:
-        render_evidence_section(question)
-    with report_tab:
-        render_report_section(question)
+        research_tab, evidence_tab, report_tab = st.tabs(
+            ["Research", evidence_label, report_label]
+        )
+        with research_tab:
+            render_research_section(question)
+        with evidence_tab:
+            render_evidence_section(question)
+        with report_tab:
+            render_report_section(question)
 
     st.markdown('<div class="section-kicker">WORKSPACE OVERVIEW</div>', unsafe_allow_html=True)
     render_metric_grid(
