@@ -58,6 +58,9 @@ Return ONLY valid JSON:
   ]
 }}
 "issues" must always be a list; use [] when there are none.
+List ONLY problems. Never list a citation you found correct or supported: a
+correct citation is not an issue. If every claim is properly supported, return
+{{"status": "PASS", "issues": []}}.
 
 Check that factual claims are cited, the cited evidence actually supports them,
 and the report does not present stronger claims than the evidence establishes.
@@ -154,6 +157,22 @@ def _normalize_issue(raw: object, section_title: str) -> Dict[str, object]:
     }
 
 
+# A verifier "issue" whose explanation only confirms the citation (e.g. "E52 is
+# present and supports this claim") is not a problem. Any negative or limiting
+# cue keeps the issue, so real problems are never dropped by this filter.
+_AFFIRMS = re.compile(r"\b(supports?|supported|is present|appears to be present|correctly cited|"
+                      r"accurately|is accurate|consistent with|matches|is correct)\b", re.I)
+_NEGATES = re.compile(r"\b(not|no|never|n't|but|however|although|only|lacks?|lacking|missing|without|"
+                      r"overstat\w*|unsupported|beyond|fails?|incorrect|mismatch\w*|contradict\w*|"
+                      r"exaggerat\w*|stronger|impl(?:y|ies|ied)|unclear|unverified|absent|omit\w*)\b", re.I)
+
+
+def is_affirmation(issue: dict) -> bool:
+    """True when the verifier listed a correct citation as if it were an issue."""
+    text = f"{issue.get('explanation') or ''}"
+    return bool(_AFFIRMS.search(text)) and not _NEGATES.search(text)
+
+
 def _model_issues(output: object, section_title: str) -> List[dict]:
     """Validate the verifier's reply. Schema violations become verifier_error issues."""
     if not isinstance(output, dict):
@@ -168,7 +187,8 @@ def _model_issues(output: object, section_title: str) -> List[dict]:
             + json.dumps(output, default=str)[:300],
         )]
     issues = [_normalize_issue(raw, section_title) for raw in raw_issues]
-    if status == "FAIL" and not issues:
+    issues = [issue for issue in issues if not is_affirmation(issue)]
+    if status == "FAIL" and not issues and not raw_issues:
         issues.append(_issue(section_title, "verifier_error", "Verifier returned FAIL without listing issues."))
     return issues
 
@@ -227,9 +247,17 @@ def only_verifier_errors(result: dict) -> bool:
     return bool(issues) and all(issue.get("type") == "verifier_error" for issue in issues)
 
 
+WITHHELD = "WITHHELD"
+
+
+def withheld_text(title: str) -> str:
+    return (f"_This section was withheld because its claims could not be verified "
+            f"against the collected evidence. See Limitations / Information Gaps._")
+
+
 def _summarize(sections: Dict[str, dict]) -> dict:
     issues = [issue for result in sections.values() for issue in result["issues"]]
-    all_pass = all(result["status"] == "PASS" for result in sections.values())
+    all_pass = all(result["status"] in ("PASS", WITHHELD) for result in sections.values())
     return {
         "overall_status": "PASS" if all_pass and not issues else "FAIL",
         "sections": sections,
@@ -269,7 +297,9 @@ Rules:
 - Use ONLY the supplied Evidence Records; do not add new facts.
 - Keep claims exactly as strong as the evidence: keep the source's qualifiers
   (e.g. "in the material reviewed"), and attribute roles and actions precisely.
-- Where the evidence does not establish a conclusion, say so plainly instead of asserting it.
+- If the evidence does not support a flagged claim, DELETE that claim, or cut it
+  back to exactly what the evidence states. Do not reword an unsupported claim
+  or keep a conclusion the verifier flagged; removing it is always acceptable.
 - Cite factual statements with evidence labels such as [E1]; only use labels that exist.
 - Clearly separate facts from analysis.
 - {UNTRUSTED_DATA_NOTE}
@@ -376,9 +406,105 @@ def verify_and_revise(
             "issues_after": verification["issue_count"],
         })
 
+    # Last resort for sections still failing on content: delete the flagged
+    # sentences and re-check once; if that still fails, withhold the section.
+    withheld = []
+    passing_findings = [key for key, _ in REPORT_SECTION_KEYS
+                        if key not in NON_SUBSTANTIVE_SECTIONS
+                        and verification["sections"][key]["status"] == "PASS"]
+    # Only salvage a report that has verified findings of its own; if nothing
+    # substantive passed, withholding everything would leave an empty "PASS".
+    if verification["overall_status"] != "PASS" and passing_findings:
+        sections = dict(verification["sections"])
+        stuck = [(key, title) for key, title in REPORT_SECTION_KEYS
+                 if sections[key]["status"] not in ("PASS", WITHHELD)
+                 and not only_missing_section(sections[key])
+                 and not only_verifier_errors(sections[key])]
+
+        def prune(entry):
+            key, title = entry
+            text = remove_flagged_sentences(report.get(key, ""), sections[key]["issues"])
+            if text and text != report.get(key, "") and cited_evidence_ids(text):
+                return key, title, text, verify_section(llm, title, text, packet, serialized)
+            return key, title, text, None
+
+        if stuck:
+            issues_before = verification["issue_count"]
+            with ThreadPoolExecutor(max_workers=MAX_PARALLEL_VERIFICATIONS) as pool:
+                for key, title, text, result in pool.map(prune, stuck):
+                    if result is not None and result["status"] == "PASS":
+                        report[key], sections[key] = text, result
+                        continue
+                    # Could not be verified: withhold it rather than block the whole report.
+                    withheld.append({"key": key, "title": title, "issues": sections[key]["issues"]})
+                    report[key] = withheld_text(title)
+                    sections[key] = {"status": WITHHELD, "issues": [], "cited_ids": []}
+            verification = _summarize(sections)
+            history.append({
+                "round": len(history) + 1,
+                "revised_sections": [],
+                "reverified_sections": [],
+                "pruned_sections": [title for key, title in stuck if not any(w["key"] == key for w in withheld)],
+                "withheld_sections": [w["title"] for w in withheld],
+                "issues_before": issues_before,
+                "issues_after": verification["issue_count"],
+            })
+        if withheld:
+            note = ("Withheld after citation checking (claims could not be verified against "
+                    "the evidence): " + ", ".join(w["title"] for w in withheld) + ".")
+            limits = report.get("limitations_information_gaps", "").rstrip()
+            report["limitations_information_gaps"] = f"{limits}\n\n{note}".strip()
+
     verification["initial_issue_count"] = initial_issue_count
     verification["revisions"] = history
+    verification["withheld"] = withheld
     return report, verification
+
+
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z\[\(\"'])")
+_WORDS = re.compile(r"[a-z0-9]+")
+
+
+def _words(text: str) -> set:
+    return set(_WORDS.findall((text or "").lower()))
+
+
+def remove_flagged_sentences(text: str, issues: List[dict]) -> str:
+    """Delete the sentences the verifier flagged; keep everything else verbatim.
+
+    A sentence is flagged when an issue's quoted claim appears in it (or mostly
+    overlaps it by words). Issues without a claim fall back to removing the
+    sentences that cite the issue's evidence ID.
+    """
+    claims = [_words(issue.get("claim")) for issue in issues if len(_words(issue.get("claim"))) >= 3]
+    ids = {str(issue.get("evidence_id")).strip() for issue in issues
+           if not issue.get("claim") and issue.get("evidence_id")}
+
+    def flagged(sentence: str) -> bool:
+        words = _words(sentence)
+        if not words:
+            return False
+        for claim in claims:
+            if len(claim & words) / len(claim) >= 0.7:
+                return True
+        cited = set(cited_evidence_ids(sentence))
+        return bool(ids and cited & ids)
+
+    kept_lines = []
+    for line in (text or "").splitlines():
+        stripped = line.strip()
+        prefix = line[: len(line) - len(line.lstrip())]
+        bullet = ""
+        for marker in ("- ", "* ", "• "):
+            if stripped.startswith(marker):
+                bullet, stripped = marker, stripped[len(marker):]
+                break
+        sentences = [s for s in _SENTENCE_SPLIT.split(stripped) if s.strip()]
+        kept = [s for s in sentences if not flagged(s)]
+        if sentences and not kept:
+            continue  # the whole line was flagged
+        kept_lines.append(prefix + bullet + " ".join(kept) if sentences else line)
+    return "\n".join(kept_lines).strip()
 
 
 def render_verification_summary(verification: dict) -> str:

@@ -318,3 +318,36 @@ def test_dict_and_list_shaped_sections_are_flattened_not_missing():
     assert result["report"]["competitor_comparison"] == "- NVIDIA: Leads data center revenue [E1].\n- AMD: Smaller share."
     assert result["report"]["key_findings"] == "- finding: Revenue grew evidence: E1\n- Record quarter [E1]."
     assert is_report_approved(result)
+
+
+def test_affirmation_issues_are_not_failures():
+    from research_agent.verification import is_affirmation
+    assert is_affirmation({"explanation": "E52 appears to be present and supports this claim."})
+    assert not is_affirmation({"explanation": "E37 does not support the production claim."})
+    assert not is_affirmation({"explanation": "Supported only for Radeon, not all GPUs."})
+    llm = FakeLLM(verify=lambda _: {"status": "FAIL", "issues": [
+        {"type": "missing_citation", "evidence_id": "E1", "explanation": "E1 is present and supports this claim."}]})
+    report, verification = verify_and_revise(llm, _report(), [record(1)])
+    assert verification["overall_status"] == "PASS" and llm.count("revise") == 0
+
+
+def test_flagged_sentences_are_removed_and_rest_kept():
+    from research_agent.verification import remove_flagged_sentences
+    text = "NVIDIA leads in software [E1]. NVIDIA's GB300 is in production [E2].\n- AMD ships MI355X [E1]."
+    issues = [{"claim": "NVIDIA's GB300 is in production", "evidence_id": "E2"}]
+    out = remove_flagged_sentences(text, issues)
+    assert "GB300" not in out and "leads in software [E1]" in out and "MI355X" in out
+
+
+def test_unfixable_section_is_withheld_and_report_can_pass():
+    def verify(prompt):
+        if "Report section: Competitor Comparison" in prompt:
+            return {"status": "FAIL", "issues": [{"type": "unsupported_fact", "claim": "",
+                    "evidence_id": None, "explanation": "Not supported by E1."}]}
+        return PASS
+    llm = FakeLLM(verify=verify)
+    report, verification = verify_and_revise(llm, _report(), [record(1)])
+    assert verification["overall_status"] == "PASS"
+    assert [w["title"] for w in verification["withheld"]] == ["Competitor Comparison"]
+    assert "withheld" in report["competitor_comparison"]
+    assert "Competitor Comparison" in report["limitations_information_gaps"]

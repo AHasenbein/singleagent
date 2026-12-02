@@ -116,7 +116,7 @@ def _nodes(services: Services) -> dict:
         records = state["evidence_records"]
         sections, verification = verify_and_revise(services.llm, state["report"], records)
         markdown = state["report_markdown"]
-        if verification["revisions"]:
+        if verification["revisions"] or verification.get("withheld"):
             markdown = render_report_markdown(sections, records, state.get("coverage") or [])
         decision = approval_decision({
             "verification": verification,

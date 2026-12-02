@@ -626,6 +626,11 @@ def render_run(question: str) -> None:
     verification = result.get("verification") or {}
     decision = approval(result)
     approved = decision["approved"]
+    if not approved:
+        # A failed report's approved text is blank by design; explain the real cause.
+        stored = (verification.get("approval") or {}).get("reasons")
+        draft = approval({**result, "final_report_markdown": result.get("report_markdown", "")})
+        decision = {"approved": False, "reasons": stored or draft["reasons"]}
 
     with st.container(key="report-heading"):
         st.markdown(f"# {esc(run['question'])}")
@@ -940,6 +945,8 @@ def render_quality(run: dict, result: dict, verification: dict, decision: dict) 
              f"Issues fixed by revision: {max(initial - remaining, 0)} of {initial}"]
     if decision.get("reasons"):
         lines.append("Approval blocked: " + "; ".join(decision["reasons"]))
+    for item in verification.get("withheld") or []:
+        lines.append(f"Withheld section: {item['title']} ({len(item.get('issues') or [])} unverifiable claims)")
     st.markdown('<ul class="plain-list">' + "".join(f"<li>{esc(l)}</li>" for l in lines) + "</ul>",
                 unsafe_allow_html=True)
 
