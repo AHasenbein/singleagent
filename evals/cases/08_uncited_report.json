@@ -1,0 +1,43 @@
+{
+  "name": "uncited_report",
+  "description": "Every section is written but nothing is cited. A lenient verifier passes it; the approval gate must still reject a report with no citations.",
+  "question": "How is NVIDIA's data center business performing?",
+  "plan": [
+    {
+      "task": "NVIDIA data center revenue latest quarter",
+      "source_type": "web",
+      "ticker": "NVDA",
+      "results": [
+        {
+          "title": "Reuters",
+          "url": "https://www.reuters.com/technology/nvidia-q2",
+          "published_date": "2026-08-28",
+          "content": "Quarterly update. NVIDIA reported record data center revenue of 30 billion dollars in the quarter. Gaming revenue was flat year over year."
+        }
+      ]
+    }
+  ],
+  "extractions": {
+    "https://www.reuters.com/technology/nvidia-q2": [
+      {
+        "label": "good",
+        "claim": "NVIDIA reported record data center revenue of 30 billion dollars in the quarter.",
+        "source": "Reuters",
+        "url": "https://www.reuters.com/technology/nvidia-q2",
+        "source_type": "web",
+        "evidence": "NVIDIA reported record data center revenue of 30 billion dollars in the quarter.",
+        "confidence": "high",
+        "related_company": "NVDA"
+      }
+    ]
+  },
+  "report": {
+    "_default": "NVIDIA's data center business is performing very strongly and will keep growing."
+  },
+  "verifier": {"fail_if_contains": []},
+  "revisions": [],
+  "expectations": {
+    "expected_grounded_ids": ["good"],
+    "expect_approved": false
+  }
+}

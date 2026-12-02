@@ -1,0 +1,45 @@
+{
+  "name": "revision_recovery",
+  "description": "The first draft overstates the evidence; the verifier flags it, the revision step tones it down, and the re-verified report is approved.",
+  "question": "How is NVIDIA's data center business performing?",
+  "plan": [
+    {
+      "task": "NVIDIA data center revenue latest quarter",
+      "source_type": "web",
+      "ticker": "NVDA",
+      "results": [
+        {
+          "title": "Reuters",
+          "url": "https://www.reuters.com/technology/nvidia-q2",
+          "published_date": "2026-08-28",
+          "content": "Quarterly update. NVIDIA reported record data center revenue of 30 billion dollars in the quarter. Gaming revenue was flat year over year."
+        }
+      ]
+    }
+  ],
+  "extractions": {
+    "https://www.reuters.com/technology/nvidia-q2": [
+      {
+        "label": "good",
+        "claim": "NVIDIA reported record data center revenue of 30 billion dollars in the quarter.",
+        "source": "Reuters",
+        "url": "https://www.reuters.com/technology/nvidia-q2",
+        "source_type": "web",
+        "evidence": "NVIDIA reported record data center revenue of 30 billion dollars in the quarter.",
+        "confidence": "high",
+        "related_company": "NVDA"
+      }
+    ]
+  },
+  "report": {
+    "key_findings": "NVIDIA dominates the entire AI market with record data center revenue [E1].",
+    "_default": "NVIDIA reported record data center revenue of 30 billion dollars [E1]."
+  },
+  "verifier": {"fail_if_contains": ["dominates the entire AI market"]},
+  "revisions": [["dominates the entire AI market with", "reported"]],
+  "expectations": {
+    "expected_grounded_ids": ["good"],
+    "expect_approved": true,
+    "expect_revision_recovery": true
+  }
+}

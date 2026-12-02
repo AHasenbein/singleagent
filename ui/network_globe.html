@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    html, body, #globe {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: transparent;
+    }
+    body {
+      display: grid;
+      place-items: center;
+    }
+    #globe {
+      display: grid;
+      place-items: center;
+      contain: strict;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      outline: none;
+    }
+    .fallback {
+      display: none;
+      width: 154px;
+      aspect-ratio: 1;
+      border: 1px solid rgba(95, 155, 194, 0.36);
+      border-radius: 50%;
+      background:
+        radial-gradient(circle at 34% 28%, rgba(255,255,255,.92), transparent 28%),
+        repeating-linear-gradient(0deg, transparent 0 17px, rgba(69,145,190,.18) 18px 19px, transparent 20px 34px),
+        repeating-linear-gradient(90deg, transparent 0 17px, rgba(69,145,190,.18) 18px 19px, transparent 20px 34px),
+        radial-gradient(circle at 50% 50%, rgba(164,202,223,.22), rgba(255,255,255,.05) 68%);
+      box-shadow: inset -14px -8px 28px rgba(48,102,140,.13), 0 0 32px rgba(78,154,199,.1);
+    }
+  </style>
+</head>
+<body>
+  <div id="globe" role="img" aria-label="Research desk network globe"></div>
+  <div class="fallback" aria-hidden="true"></div>
+  <script type="module">
+    const researchActive = __RESEARCH_ACTIVE__;
+    const researchProgress = __RESEARCH_PROGRESS__;
+    const host = document.querySelector("#globe");
+    const fallback = document.querySelector(".fallback");
+
+    try {
+      // Dynamic import so a blocked/offline CDN falls through to the CSS fallback.
+      const THREE = await import("https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js");
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 20);
+      camera.position.set(0, 0, 4.1);
+
+      const renderer = new THREE.WebGLRenderer({
+        alpha: true,
+        antialias: true,
+        powerPreference: "low-power",
+      });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      renderer.setClearColor(0x000000, 0);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      host.appendChild(renderer.domElement);
+
+      const globe = new THREE.Group();
+      globe.rotation.x = -0.16;
+      scene.add(globe);
+
+      scene.add(new THREE.AmbientLight(0xe8f6ff, 2.3));
+      const keyLight = new THREE.DirectionalLight(0xffffff, 3.0);
+      keyLight.position.set(-2.8, 2.2, 4);
+      scene.add(keyLight);
+      const rimLight = new THREE.PointLight(0x54b8e4, 22, 7);
+      rimLight.position.set(2.4, -1.6, -1.8);
+      scene.add(rimLight);
+
+      // ---- Geometry: a true sphere with surface-following lines ----
+      const R = 1;
+      const onSphere = (v, radius) => v.clone().normalize().multiplyScalar(radius);
+      // Great-circle points between two directions (spherical interpolation).
+      const greatArc = (a, b, radius, segments, lift = 0) => {
+        const u = a.clone().normalize();
+        const v = b.clone().normalize();
+        const omega = Math.acos(Math.min(1, Math.max(-1, u.dot(v))));
+        const sinOmega = Math.sin(omega) || 1;
+        const out = [];
+        for (let i = 0; i <= segments; i += 1) {
+          const t = i / segments;
+          const p = u.clone().multiplyScalar(Math.sin((1 - t) * omega) / sinOmega)
+            .add(v.clone().multiplyScalar(Math.sin(t * omega) / sinOmega));
+          out.push(p.normalize().multiplyScalar(radius + lift * Math.sin(Math.PI * t)));
+        }
+        return out;
+      };
+      const segmentsFrom = (polylines) => {
+        const flat = [];
+        polylines.forEach((line) => {
+          for (let i = 0; i < line.length - 1; i += 1) flat.push(...line[i].toArray(), ...line[i + 1].toArray());
+        });
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute("position", new THREE.Float32BufferAttribute(flat, 3));
+        return geometry;
+      };
+
+      // Matte body: writes depth so the far side is hidden and the globe reads as solid.
+      const surface = new THREE.Mesh(
+        new THREE.SphereGeometry(R, 64, 48),
+        new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.18, depthWrite: true }),
+      );
+      surface.renderOrder = 0;
+      globe.add(surface);
+
+      // Graticule: latitude circles every 20 degrees, meridians every 30 degrees.
+      const graticule = [];
+      const ring = 128;
+      for (let lat = -60; lat <= 60; lat += 20) {
+        const phi = THREE.MathUtils.degToRad(lat);
+        const line = [];
+        for (let i = 0; i <= ring; i += 1) {
+          const theta = (i / ring) * Math.PI * 2;
+          line.push(new THREE.Vector3(Math.cos(phi) * Math.cos(theta), Math.sin(phi), Math.cos(phi) * Math.sin(theta)).multiplyScalar(R * 1.002));
+        }
+        graticule.push(line);
+      }
+      for (let lon = 0; lon < 180; lon += 30) {
+        const theta = THREE.MathUtils.degToRad(lon);
+        const line = [];
+        for (let i = 0; i <= ring; i += 1) {
+          const phi = (i / ring) * Math.PI * 2;
+          line.push(new THREE.Vector3(Math.cos(phi) * Math.cos(theta), Math.sin(phi), Math.cos(phi) * Math.sin(theta)).multiplyScalar(R * 1.002));
+        }
+        graticule.push(line);
+      }
+      const meridians = new THREE.LineSegments(
+        segmentsFrom(graticule),
+        new THREE.LineBasicMaterial({ color: 0x7ca9c4, transparent: true, opacity: 0.17 }),
+      );
+      meridians.renderOrder = 1;
+      globe.add(meridians);
+      const meridianMaterial = meridians.material;
+
+      // Evenly spread nodes (Fibonacci sphere).
+      const nodeCount = 120;
+      const points = [];
+      const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+      for (let index = 0; index < nodeCount; index += 1) {
+        const y = 1 - ((index + 0.5) / nodeCount) * 2;
+        const radius = Math.sqrt(1 - y * y);
+        const angle = goldenAngle * index;
+        points.push(new THREE.Vector3(Math.cos(angle) * radius, y, Math.sin(angle) * radius).multiplyScalar(R * 1.01));
+      }
+
+      // Network: each node links to its 6 nearest neighbours along the surface (a triangulated mesh).
+      const linked = new Set();
+      const networkLines = [];
+      points.forEach((point, index) => {
+        points
+          .map((other, j) => ({ j, d: point.distanceToSquared(other) }))
+          .filter(({ j }) => j !== index)
+          .sort((a, b) => a.d - b.d)
+          .slice(0, 6)
+          .forEach(({ j }) => {
+            const key = index < j ? `${index}-${j}` : `${j}-${index}`;
+            if (linked.has(key)) return;
+            linked.add(key);
+            networkLines.push(greatArc(point, points[j], R * 1.008, 10));
+          });
+      });
+      const networkMaterial = new THREE.LineBasicMaterial({ color: 0x56a8d1, transparent: true, opacity: 0.34 });
+      const network = new THREE.LineSegments(segmentsFrom(networkLines), networkMaterial);
+      network.renderOrder = 1;
+      globe.add(network);
+
+      // Round point sprites (default points are squares).
+      const dotCanvas = document.createElement("canvas");
+      dotCanvas.width = dotCanvas.height = 64;
+      const ctx = dotCanvas.getContext("2d");
+      const glow = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+      glow.addColorStop(0, "rgba(255,255,255,1)");
+      glow.addColorStop(0.45, "rgba(255,255,255,0.9)");
+      glow.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(32, 32, 32, 0, Math.PI * 2);
+      ctx.fill();
+      const dot = new THREE.CanvasTexture(dotCanvas);
+
+      const pointsGeometry = (list) => {
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute("position", new THREE.Float32BufferAttribute(list.flatMap((p) => p.toArray()), 3));
+        return geometry;
+      };
+      const nodeMaterial = new THREE.PointsMaterial({
+        color: 0x287eae, size: 0.065, sizeAttenuation: true, map: dot, transparent: true,
+        opacity: 0.86, depthWrite: false, alphaTest: 0.05,
+      });
+      const nodes = new THREE.Points(pointsGeometry(points), nodeMaterial);
+      nodes.renderOrder = 2;
+      globe.add(nodes);
+
+      const hubs = points.filter((_, index) => index % 15 === 0).map((p) => onSphere(p, R * 1.012));
+      const hubMaterial = new THREE.PointsMaterial({
+        color: 0xd8f7ff, size: 0.13, sizeAttenuation: true, map: dot, transparent: true,
+        opacity: 0.98, depthWrite: false, alphaTest: 0.05,
+      });
+      const hubPoints = new THREE.Points(pointsGeometry(hubs), hubMaterial);
+      hubPoints.renderOrder = 2;
+      globe.add(hubPoints);
+
+      const routeMaterials = []; // no floating route arcs; the network stays on the surface
+
+      const resize = new ResizeObserver((entries) => {
+        const { width, height } = entries[0].contentRect;
+        if (!width || !height) return;
+        const aspect = width / height;
+        camera.aspect = aspect;
+        const fitAspect = Math.min(1, aspect);
+        const visibleRadius = 1.12; // sphere (1.0) + node sprites + margin
+        camera.position.z = Math.max(
+          4.1,
+          (visibleRadius / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * fitAspect)) * 1.08,
+        );
+        camera.updateProjectionMatrix();
+        renderer.setSize(width, height, false);
+      });
+      resize.observe(host);
+
+      const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
+      const blue = {
+        network: new THREE.Color(0x2dd4bf),
+        meridians: new THREE.Color(0x60a5fa),
+        nodes: new THREE.Color(0x22d3ee),
+        hubs: new THREE.Color(0xf0abfc),
+      };
+      const red = {
+        network: new THREE.Color(0xf472b6),
+        meridians: new THREE.Color(0xa78bfa),
+        nodes: new THREE.Color(0xfb7185),
+        hubs: new THREE.Color(0xfde68a),
+      };
+      const rimBlue = new THREE.Color(0x818cf8);
+      const rimNeon = new THREE.Color(0xec4899);
+      const surfaceBlue = new THREE.Color(0x6366f1);
+      const surfaceNeon = new THREE.Color(0xdb2777);
+
+      // Idle (calm blue) opacities, restored when colorMix eases back to 0.
+      const idleOpacity = {
+        network: 0.42,
+        meridians: 0.12,
+        nodes: 0.95,
+        hubs: 1.0,
+        surface: 0.18,
+      };
+      const idleSize = { nodes: nodeMaterial.size, hubs: hubMaterial.size };
+      const idleRimIntensity = rimLight.intensity;
+
+      const glowMaterials = [networkMaterial, nodeMaterial, hubMaterial, ...routeMaterials.map((r) => r.material)];
+      let additiveOn = false;
+      const setBlending = (additive) => {
+        if (additive === additiveOn) return;
+        additiveOn = additive;
+        const mode = additive ? THREE.AdditiveBlending : THREE.NormalBlending;
+        glowMaterials.forEach((material) => {
+          material.blending = mode;
+          material.needsUpdate = true;
+        });
+      };
+
+      // One hue per pipeline stage: idle teal -> plan teal -> research blue ->
+      // evidence violet -> report pink -> verify amber -> done green.
+      const STAGE_HUES = [0.47, 0.47, 0.58, 0.72, 0.9, 0.1, 0.38];
+      const stagePalette = (hue) => ({
+        network: new THREE.Color().setHSL(hue, 0.75, 0.58),
+        meridians: new THREE.Color().setHSL((hue + 0.04) % 1, 0.65, 0.62),
+        nodes: new THREE.Color().setHSL(hue, 0.85, 0.6),
+        hubs: new THREE.Color().setHSL((hue + 0.08) % 1, 0.9, 0.85),
+        route: new THREE.Color().setHSL((hue + 0.12) % 1, 0.8, 0.62),
+        rim: new THREE.Color().setHSL(hue, 0.8, 0.6),
+        surface: new THREE.Color().setHSL(hue, 0.55, 0.16),
+      });
+      const palettes = STAGE_HUES.map(stagePalette);
+      const scratch = stagePalette(0);
+      const paletteAt = (mix) => {
+        // mix 0 = idle, then each stage (1/5 of progress) moves one palette along.
+        const position = Math.max(0, Math.min(1, mix)) * (palettes.length - 2) + (mix > 0 ? 1 : 0);
+        const low = Math.min(palettes.length - 1, Math.floor(position));
+        const high = Math.min(palettes.length - 1, low + 1);
+        const t = mix >= 1 ? 1 : position - low;
+        for (const key of Object.keys(scratch)) scratch[key].copy(palettes[low][key]).lerp(palettes[high][key], t);
+        return scratch;
+      };
+      // Start from the previous stage's color so each update visibly animates.
+      let colorMix = researchActive ? Math.max(0, researchProgress - 0.2) : researchProgress;
+      // Hold the reached stage's color (finished runs stay on the "done" color).
+      const colorTarget = researchProgress;
+      const colorResetAt = !researchActive && researchProgress >= 1
+        ? performance.now() + 700
+        : performance.now();
+      const colorClock = new THREE.Clock();
+      const render = () => {
+        const now = performance.now();
+        const target = !researchActive && now < colorResetAt ? researchProgress : colorTarget;
+        colorMix += (target - colorMix) * Math.min(1, colorClock.getDelta() * 2.4);
+        const mix = Math.max(0, Math.min(1, colorMix));
+
+        const palette = paletteAt(mix);
+        // While a stage is running, shimmer the hue slightly so the globe feels alive.
+        const shimmer = researchActive ? Math.sin(now / 520) * 0.035 : 0;
+        networkMaterial.color.copy(palette.network).offsetHSL(shimmer, 0, 0);
+        meridianMaterial.color.copy(palette.meridians).offsetHSL(shimmer, 0, 0);
+        nodeMaterial.color.copy(palette.nodes).offsetHSL(shimmer, 0, 0);
+        hubMaterial.color.copy(palette.hubs);
+        routeMaterials.forEach(({ material }, index) => {
+          material.color.copy(index % 2 === 0 ? palette.route : palette.network).offsetHSL(-shimmer, 0, 0);
+        });
+
+        // Fade the faint network in so the globe densifies and brightens with progress.
+        networkMaterial.opacity = idleOpacity.network + (0.9 - idleOpacity.network) * mix;
+        meridianMaterial.opacity = idleOpacity.meridians + (0.22 - idleOpacity.meridians) * mix;
+        nodeMaterial.opacity = idleOpacity.nodes + (1 - idleOpacity.nodes) * mix;
+
+        // Additive blending builds luminous hotspots for the glow, above a small threshold.
+        setBlending(mix > 0.04);
+
+        // Charge the nodes/hubs slightly near full progress.
+        nodeMaterial.size = idleSize.nodes * (1 + 0.2 * mix);
+        hubMaterial.size = idleSize.hubs * (1 + 0.22 * mix);
+
+        // Colored halo via the rim light + a tint on the surface.
+        rimLight.color.copy(palette.rim);
+        rimLight.intensity = idleRimIntensity * (1 + 1.1 * mix);
+        surface.material.color.copy(palette.surface);
+        surface.material.opacity = idleOpacity.surface + (0.26 - idleOpacity.surface) * mix;
+        if (!motionPreference.matches) globe.rotation.y += 0.0022;
+        renderer.render(scene, camera);
+        if (!motionPreference.matches || Math.abs(target - colorMix) > 0.01) requestAnimationFrame(render);
+      };
+      render();
+      motionPreference.addEventListener?.("change", () => window.location.reload());
+    } catch (error) {
+      host.style.display = "none";
+      fallback.style.display = "block";
+    }
+  </script>
+</body>
+</html>

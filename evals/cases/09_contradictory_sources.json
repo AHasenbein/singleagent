@@ -1,0 +1,70 @@
+{
+  "name": "contradictory_sources",
+  "description": "Two sources report different figures for the same metric. Both quotes are genuine and ground; the disagreement detector must flag the pair, and a report that cites both and notes the discrepancy can be approved.",
+  "question": "What was NVIDIA's data center revenue last quarter?",
+  "plan": [
+    {
+      "task": "NVIDIA data center revenue news",
+      "source_type": "web",
+      "ticker": "NVDA",
+      "results": [
+        {
+          "title": "Reuters",
+          "url": "https://www.reuters.com/technology/nvidia-dc-revenue",
+          "published_date": "2026-08-28",
+          "content": "NVIDIA data center revenue was 30 billion dollars in the second quarter, the company said."
+        }
+      ]
+    },
+    {
+      "task": "NVIDIA data center revenue analyst blog",
+      "source_type": "web",
+      "ticker": "NVDA",
+      "results": [
+        {
+          "title": "Example Analyst Blog",
+          "url": "https://analyst.example.com/nvda-q2",
+          "published_date": "2026-08-30",
+          "content": "By our estimate NVIDIA data center revenue was 26 billion dollars in the second quarter."
+        }
+      ]
+    }
+  ],
+  "extractions": {
+    "https://www.reuters.com/technology/nvidia-dc-revenue": [
+      {
+        "label": "reuters",
+        "claim": "NVIDIA data center revenue was 30 billion dollars in the second quarter.",
+        "source": "Reuters",
+        "url": "https://www.reuters.com/technology/nvidia-dc-revenue",
+        "source_type": "web",
+        "evidence": "NVIDIA data center revenue was 30 billion dollars in the second quarter, the company said.",
+        "confidence": "high",
+        "related_company": "NVDA"
+      }
+    ],
+    "https://analyst.example.com/nvda-q2": [
+      {
+        "label": "blog",
+        "claim": "NVIDIA data center revenue was 26 billion dollars in the second quarter.",
+        "source": "Example Analyst Blog",
+        "url": "https://analyst.example.com/nvda-q2",
+        "source_type": "web",
+        "evidence": "By our estimate NVIDIA data center revenue was 26 billion dollars in the second quarter.",
+        "confidence": "medium",
+        "related_company": "NVDA"
+      }
+    ]
+  },
+  "report": {
+    "executive_summary": "Sources disagree: NVIDIA's data center revenue was 30 billion dollars per Reuters [E1], while an analyst blog estimates 26 billion dollars [E2].",
+    "_default": "Reported data center revenue ranges from 26 [E2] to 30 billion dollars [E1]."
+  },
+  "verifier": {"fail_if_contains": []},
+  "revisions": [],
+  "expectations": {
+    "expected_grounded_ids": ["reuters", "blog"],
+    "expect_approved": true,
+    "expect_min_disagreements": 1
+  }
+}

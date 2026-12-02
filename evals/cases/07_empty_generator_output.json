@@ -1,0 +1,41 @@
+{
+  "name": "empty_generator_output",
+  "description": "The report writer returns an empty object. The pipeline fills placeholder sections with no citations; even a lenient verifier passing it must not lead to approval.",
+  "question": "How is NVIDIA's data center business performing?",
+  "plan": [
+    {
+      "task": "NVIDIA data center revenue latest quarter",
+      "source_type": "web",
+      "ticker": "NVDA",
+      "results": [
+        {
+          "title": "Reuters",
+          "url": "https://www.reuters.com/technology/nvidia-q2",
+          "published_date": "2026-08-28",
+          "content": "Quarterly update. NVIDIA reported record data center revenue of 30 billion dollars in the quarter. Gaming revenue was flat year over year."
+        }
+      ]
+    }
+  ],
+  "extractions": {
+    "https://www.reuters.com/technology/nvidia-q2": [
+      {
+        "label": "good",
+        "claim": "NVIDIA reported record data center revenue of 30 billion dollars in the quarter.",
+        "source": "Reuters",
+        "url": "https://www.reuters.com/technology/nvidia-q2",
+        "source_type": "web",
+        "evidence": "NVIDIA reported record data center revenue of 30 billion dollars in the quarter.",
+        "confidence": "high",
+        "related_company": "NVDA"
+      }
+    ]
+  },
+  "report": {},
+  "verifier": {"fail_if_contains": []},
+  "revisions": [],
+  "expectations": {
+    "expected_grounded_ids": ["good"],
+    "expect_approved": false
+  }
+}

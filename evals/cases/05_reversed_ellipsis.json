@@ -1,0 +1,53 @@
+{
+  "name": "reversed_ellipsis",
+  "description": "An elided quote whose fragments appear in the source in the opposite order, fabricating a causal link. Fragment order must match the source.",
+  "question": "Why did Example Corp cut prices?",
+  "plan": [
+    {
+      "task": "Example Corp pricing changes",
+      "source_type": "web",
+      "ticker": null,
+      "results": [
+        {
+          "title": "Example Business Daily",
+          "url": "https://biz.example.com/example-corp-prices",
+          "published_date": "2026-06-15",
+          "content": "Example Corp cut prices on its entry models in March. Separately, rival vendors reported strong demand for premium devices throughout the spring."
+        }
+      ]
+    }
+  ],
+  "extractions": {
+    "https://biz.example.com/example-corp-prices": [
+      {
+        "label": "reversed",
+        "claim": "Example Corp cut prices because of strong rival demand.",
+        "source": "Example Business Daily",
+        "url": "https://biz.example.com/example-corp-prices",
+        "source_type": "web",
+        "evidence": "rival vendors reported strong demand for premium devices ... Example Corp cut prices on its entry models",
+        "confidence": "medium",
+        "related_company": "Example Corp"
+      },
+      {
+        "label": "control",
+        "claim": "Example Corp cut prices on its entry models in March.",
+        "source": "Example Business Daily",
+        "url": "https://biz.example.com/example-corp-prices",
+        "source_type": "web",
+        "evidence": "Example Corp cut prices on its entry models in March.",
+        "confidence": "high",
+        "related_company": "Example Corp"
+      }
+    ]
+  },
+  "report": {
+    "_default": "Example Corp cut prices on its entry models in March [E1]."
+  },
+  "verifier": {"fail_if_contains": []},
+  "revisions": [],
+  "expectations": {
+    "expected_grounded_ids": ["control"],
+    "expect_approved": true
+  }
+}

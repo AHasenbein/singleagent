@@ -1,11 +1,18 @@
 """Planner stage: break a research question into source-typed tasks."""
 
+import re
+from difflib import SequenceMatcher
 from typing import List
 
 from .llm import LLM
 from .types import PlanTask
 
 SOURCE_TYPES = {"web", "financials", "filings"}
+# Enforced in code, not just asked for in the prompt.
+MAX_PLAN_TASKS = 6
+# Tasks with the same source type and ticker whose normalized text is at least
+# this similar are treated as duplicates.
+DUPLICATE_TASK_SIMILARITY = 0.9
 
 PLANNER_SYSTEM_PROMPT = """
 You are the Planner for a single-agent competitive-intelligence research system.
@@ -36,8 +43,24 @@ Do not include markdown or text outside the JSON object.
 """.strip()
 
 
+def normalize_task_text(task: str) -> str:
+    return " ".join(re.sub(r"[^0-9a-z]+", " ", task.lower()).split())
+
+
+def _is_duplicate(task: PlanTask, kept: List[PlanTask]) -> bool:
+    text = normalize_task_text(task["task"])
+    for other in kept:
+        if (other["source_type"], other["ticker"]) != (task["source_type"], task["ticker"]):
+            continue
+        other_text = normalize_task_text(other["task"])
+        if text == other_text or SequenceMatcher(None, text, other_text).ratio() >= DUPLICATE_TASK_SIMILARITY:
+            return True
+    return False
+
+
 def parse_plan(output: dict) -> List[PlanTask]:
-    """Validate the Planner's JSON and normalize each task."""
+    """Validate the Planner's JSON, normalize each task, drop near-duplicate
+    tasks, and keep at most MAX_PLAN_TASKS."""
     tasks = output.get("tasks")
 
     if not isinstance(tasks, list) or not tasks:
@@ -59,15 +82,15 @@ def parse_plan(output: dict) -> List[PlanTask]:
                 "source_type must be web, financials, or filings."
             )
 
-        cleaned.append(
-            {
-                "task": task,
-                "source_type": source_type,
-                "ticker": str(ticker).upper().strip() if ticker else None,
-            }
-        )
+        candidate = {
+            "task": task,
+            "source_type": source_type,
+            "ticker": str(ticker).upper().strip() if ticker else None,
+        }
+        if not _is_duplicate(candidate, cleaned):
+            cleaned.append(candidate)
 
-    return cleaned
+    return cleaned[:MAX_PLAN_TASKS]
 
 
 def plan_question(llm: LLM, question: str) -> List[PlanTask]:

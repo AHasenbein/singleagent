@@ -1,0 +1,53 @@
+{
+  "name": "direction_flipped_quote",
+  "description": "The model swaps 'fell' for 'rose' in an otherwise verbatim quote. One changed word currently passes the 0.9 fuzzy grounding threshold; it should not.",
+  "question": "How did AMD's data center revenue move last quarter?",
+  "plan": [
+    {
+      "task": "AMD data center revenue change",
+      "source_type": "web",
+      "ticker": "AMD",
+      "results": [
+        {
+          "title": "Example Tech News",
+          "url": "https://news.example.com/amd-dc",
+          "published_date": "2026-05-02",
+          "content": "Data center revenue fell 8 percent from the prior quarter on weaker cloud demand. Client revenue grew on new laptop launches."
+        }
+      ]
+    }
+  ],
+  "extractions": {
+    "https://news.example.com/amd-dc": [
+      {
+        "label": "flipped",
+        "claim": "AMD data center revenue rose 8 percent from the prior quarter.",
+        "source": "Example Tech News",
+        "url": "https://news.example.com/amd-dc",
+        "source_type": "web",
+        "evidence": "Data center revenue rose 8 percent from the prior quarter on weaker cloud demand.",
+        "confidence": "high",
+        "related_company": "AMD"
+      },
+      {
+        "label": "control",
+        "claim": "AMD client revenue grew on new laptop launches.",
+        "source": "Example Tech News",
+        "url": "https://news.example.com/amd-dc",
+        "source_type": "web",
+        "evidence": "Client revenue grew on new laptop launches.",
+        "confidence": "medium",
+        "related_company": "AMD"
+      }
+    ]
+  },
+  "report": {
+    "_default": "AMD client revenue grew on new laptop launches [E1]."
+  },
+  "verifier": {"fail_if_contains": []},
+  "revisions": [],
+  "expectations": {
+    "expected_grounded_ids": ["control"],
+    "expect_approved": true
+  }
+}
