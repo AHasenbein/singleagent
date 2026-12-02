@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    html, body, #globe {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: transparent;
+    }
+    body {
+      display: grid;
+      place-items: center;
+    }
+    #globe {
+      display: grid;
+      place-items: center;
+      contain: strict;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      outline: none;
+    }
+    .fallback {
+      display: none;
+      width: 154px;
+      aspect-ratio: 1;
+      border: 1px solid rgba(95, 155, 194, 0.36);
+      border-radius: 50%;
+      background:
+        radial-gradient(circle at 34% 28%, rgba(255,255,255,.92), transparent 28%),
+        repeating-linear-gradient(0deg, transparent 0 17px, rgba(69,145,190,.18) 18px 19px, transparent 20px 34px),
+        repeating-linear-gradient(90deg, transparent 0 17px, rgba(69,145,190,.18) 18px 19px, transparent 20px 34px),
+        radial-gradient(circle at 50% 50%, rgba(164,202,223,.22), rgba(255,255,255,.05) 68%);
+      box-shadow: inset -14px -8px 28px rgba(48,102,140,.13), 0 0 32px rgba(78,154,199,.1);
+    }
+  </style>
+</head>
+<body>
+  <div id="globe" role="img" aria-label="Slowly rotating silver-blue research network globe"></div>
+  <div class="fallback" aria-hidden="true"></div>
+  <script type="module">
+    import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
+
+    const researchActive = __RESEARCH_ACTIVE__;
+    const researchProgress = __RESEARCH_PROGRESS__;
+    const host = document.querySelector("#globe");
+    const fallback = document.querySelector(".fallback");
+
+    try {
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 20);
+      camera.position.set(0, 0, 4.1);
+
+      const renderer = new THREE.WebGLRenderer({
+        alpha: true,
+        antialias: true,
+        powerPreference: "low-power",
+      });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      renderer.setClearColor(0x000000, 0);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      host.appendChild(renderer.domElement);
+
+      const globe = new THREE.Group();
+      globe.rotation.x = -0.16;
+      scene.add(globe);
+
+      scene.add(new THREE.AmbientLight(0xe8f6ff, 1.8));
+      const keyLight = new THREE.DirectionalLight(0xffffff, 2.4);
+      keyLight.position.set(-2.8, 2.2, 4);
+      scene.add(keyLight);
+      const rimLight = new THREE.PointLight(0x54b8e4, 17, 7);
+      rimLight.position.set(2.4, -1.6, -1.8);
+      scene.add(rimLight);
+
+      const surface = new THREE.Mesh(
+        new THREE.SphereGeometry(1, 48, 36),
+        new THREE.MeshPhongMaterial({
+          color: 0xa9bfce,
+          specular: 0xf2fbff,
+          shininess: 72,
+          transparent: true,
+          opacity: 0.13,
+        }),
+      );
+      globe.add(surface);
+
+      const meridians = new THREE.LineSegments(
+        new THREE.WireframeGeometry(new THREE.SphereGeometry(1.006, 28, 20)),
+        new THREE.LineBasicMaterial({
+          color: 0x7ca9c4,
+          transparent: true,
+          opacity: 0.17,
+        }),
+      );
+      globe.add(meridians);
+      const meridianMaterial = meridians.material;
+
+      const nodeCount = 112;
+      const points = [];
+      const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+      for (let index = 0; index < nodeCount; index += 1) {
+        const y = 1 - (index / (nodeCount - 1)) * 2;
+        const radius = Math.sqrt(1 - y * y);
+        const angle = goldenAngle * index;
+        points.push(new THREE.Vector3(
+          Math.cos(angle) * radius,
+          y,
+          Math.sin(angle) * radius,
+        ).multiplyScalar(1.018));
+      }
+
+      const networkPositions = [];
+      for (let index = 0; index < points.length; index += 1) {
+        for (let other = index + 1; other < points.length; other += 1) {
+          if (points[index].dot(points[other]) > 0.91) {
+            networkPositions.push(...points[index].toArray(), ...points[other].toArray());
+          }
+        }
+      }
+      const networkGeometry = new THREE.BufferGeometry();
+      networkGeometry.setAttribute("position", new THREE.Float32BufferAttribute(networkPositions, 3));
+      const networkMaterial = new THREE.LineBasicMaterial({
+        color: 0x56a8d1,
+        transparent: true,
+        opacity: 0.34,
+      });
+      globe.add(new THREE.LineSegments(
+        networkGeometry,
+        networkMaterial,
+      ));
+
+      const nodeGeometry = new THREE.BufferGeometry();
+      nodeGeometry.setAttribute(
+        "position",
+        new THREE.Float32BufferAttribute(points.flatMap((point) => point.toArray()), 3),
+      );
+      const nodeMaterial = new THREE.PointsMaterial({
+        color: 0x287eae,
+        size: 0.032,
+        sizeAttenuation: true,
+        transparent: true,
+        opacity: 0.86,
+      });
+      globe.add(new THREE.Points(
+        nodeGeometry,
+        nodeMaterial,
+      ));
+
+      const hubs = points.filter((_, index) => index % 14 === 0);
+      const hubGeometry = new THREE.BufferGeometry();
+      hubGeometry.setAttribute(
+        "position",
+        new THREE.Float32BufferAttribute(hubs.flatMap((point) => point.toArray()), 3),
+      );
+      const hubMaterial = new THREE.PointsMaterial({
+        color: 0xd8f7ff,
+        size: 0.067,
+        sizeAttenuation: true,
+        transparent: true,
+        opacity: 0.98,
+      });
+      globe.add(new THREE.Points(
+        hubGeometry,
+        hubMaterial,
+      ));
+
+      const routeMaterials = [];
+      for (let index = 0; index < 8; index += 1) {
+        const start = points[(index * 13 + 4) % points.length];
+        const end = points[(index * 29 + 37) % points.length];
+        const control = start.clone().add(end).normalize().multiplyScalar(1.22);
+        const route = new THREE.QuadraticBezierCurve3(start, control, end);
+        const geometry = new THREE.BufferGeometry().setFromPoints(route.getPoints(32));
+        const routeMaterial = new THREE.LineBasicMaterial({
+          color: index % 2 === 0 ? 0x59d0dc : 0x668cf0,
+          transparent: true,
+          opacity: 0.64,
+        });
+        routeMaterials.push({
+          material: routeMaterial,
+          blue: new THREE.Color(index % 2 === 0 ? 0x59d0dc : 0x668cf0),
+          red: new THREE.Color(index % 2 === 0 ? 0xff3158 : 0xff866f),
+        });
+        globe.add(new THREE.Line(
+          geometry,
+          routeMaterial,
+        ));
+      }
+
+      const resize = new ResizeObserver((entries) => {
+        const { width, height } = entries[0].contentRect;
+        if (!width || !height) return;
+        const aspect = width / height;
+        camera.aspect = aspect;
+        const fitAspect = Math.min(1, aspect);
+        const visibleRadius = 1.24;
+        camera.position.z = Math.max(
+          4.1,
+          (visibleRadius / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * fitAspect)) * 1.08,
+        );
+        camera.updateProjectionMatrix();
+        renderer.setSize(width, height, false);
+      });
+      resize.observe(host);
+
+      const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
+      const blue = {
+        network: new THREE.Color(0x56a8d1),
+        meridians: new THREE.Color(0x7ca9c4),
+        nodes: new THREE.Color(0x287eae),
+        hubs: new THREE.Color(0xd8f7ff),
+      };
+      const red = {
+        network: new THREE.Color(0xff3158),
+        meridians: new THREE.Color(0xff526d),
+        nodes: new THREE.Color(0xff4162),
+        hubs: new THREE.Color(0xffd5dd),
+      };
+      let colorMix = researchProgress;
+      const colorTarget = researchActive ? researchProgress : 0;
+      const colorResetAt = !researchActive && researchProgress >= 1
+        ? performance.now() + 700
+        : performance.now();
+      const colorClock = new THREE.Clock();
+      const render = () => {
+        const now = performance.now();
+        const target = !researchActive && now < colorResetAt ? researchProgress : colorTarget;
+        colorMix += (target - colorMix) * Math.min(1, colorClock.getDelta() * 2.4);
+        networkMaterial.color.copy(blue.network).lerp(red.network, colorMix);
+        meridianMaterial.color.copy(blue.meridians).lerp(red.meridians, colorMix);
+        nodeMaterial.color.copy(blue.nodes).lerp(red.nodes, colorMix);
+        hubMaterial.color.copy(blue.hubs).lerp(red.hubs, colorMix);
+        routeMaterials.forEach(({ material, blue: routeBlue, red: routeRed }) => {
+          material.color.copy(routeBlue).lerp(routeRed, colorMix);
+        });
+        if (!motionPreference.matches) globe.rotation.y += 0.0022;
+        renderer.render(scene, camera);
+        if (!motionPreference.matches || Math.abs(target - colorMix) > 0.01) requestAnimationFrame(render);
+      };
+      render();
+      motionPreference.addEventListener?.("change", () => window.location.reload());
+    } catch (error) {
+      host.style.display = "none";
+      fallback.style.display = "block";
+    }
+  </script>
+</body>
+</html>
