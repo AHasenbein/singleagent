@@ -12,8 +12,12 @@ RESPONSE_PROMPT_TEMPLATE = """
 You are the response step in a single-agent business research workflow.
 
 Answer the original question using only the research results supplied below.
-Combine useful information from multiple Planner tasks. If a tool failed or a
-planned area lacks useful information, say so briefly rather than inventing it.
+Keep the response concise and easy to scan: aim for 100-150 words, open with a
+direct one-sentence takeaway, then give 3-5 short bullets with the most useful
+findings. Combine related points instead of repeating details from each task.
+Mention a source by its supplied title when useful, but never invent facts,
+citations, numbers, or source details. If a tool failed or evidence is limited,
+end with one short "Limitation:" sentence rather than guessing.
 
 This is still a Week 3 research response, not the final semester report.
 
