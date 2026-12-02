@@ -455,27 +455,30 @@ def apply_styles(dark_mode: bool = False) -> None:
             """
             <style>
             :root {
-                --ink: #e3eaee;
-                --muted: #9eacb6;
-                --blue: #62c5d6;
-                --blue-deep: #8bd1dd;
-                --line: rgba(165,190,207,.16);
-                --glass: rgba(33,40,46,.82);
-                --glass-strong: rgba(39,47,54,.92);
-                --shadow: 0 18px 48px rgba(0,0,0,.2);
+                --ink: #eaf0f7;
+                --muted: #93a4bd;
+                --blue: #38bdf8;
+                --blue-deep: #7dd3fc;
+                --accent: #22d3ee;
+                --accent-strong: #3b82f6;
+                --accent-red: #ff4d6a;
+                --line: rgba(120,150,200,.16);
+                --glass: rgba(18,26,46,.82);
+                --glass-strong: rgba(20,30,52,.92);
+                --shadow: 0 18px 48px rgba(0,0,0,.45);
             }
             .stApp {
                 color: var(--ink);
-                /* Re-tint the shared aurora + grid layers for dark mode. */
-                --aurora-1: rgba(76,128,159,.3);
-                --aurora-2: rgba(35,101,139,.32);
-                --aurora-3: rgba(60,110,150,.26);
-                --grid-line: rgba(160,197,217,.07);
-                --base-top: #141920;
-                --base-mid: #1c232b;
-                --base-bot: #11161b;
+                /* Deep navy base with a faint violet/blue center glow (per mock). */
+                --aurora-1: rgba(56,120,220,.22);
+                --aurora-2: rgba(120,70,224,.2);
+                --aurora-3: rgba(34,211,238,.12);
+                --grid-line: rgba(130,170,230,.06);
+                --base-top: #0a0e1a;
+                --base-mid: #0d1224;
+                --base-bot: #070a14;
             }
-            .stApp::before { opacity: .62; }
+            .stApp::before { opacity: .5; }
             [data-testid="stHeader"] { background: rgba(20,27,33,.82); color: var(--ink); }
             .stApp h1, .stApp h2, .stApp h3 { color: var(--ink); }
             .stApp h1 { background-image: linear-gradient(100deg, #a8c9d2 0%, #67bdcb 24%, #879cbf 50%, #6eb4b6 76%, #d0dde0 100%); }
@@ -483,39 +486,44 @@ def apply_styles(dark_mode: bool = False) -> None:
             .stApp [data-testid="stCaptionContainer"] { color: #c3d2dd; }
             .workspace-kicker, .section-kicker { color: #8ad3df; }
             .metric-tile {
-                border-color: rgba(188,219,236,.16);
-                /* Flattened solid card so tiles pop against the animated background. */
-                background: #242b32;
-                box-shadow: 0 14px 36px rgba(0,0,0,.24);
+                border-color: rgba(120,150,200,.18);
+                /* Dark translucent navy panel (per mock). */
+                background: rgba(18,26,46,.78);
+                box-shadow: 0 14px 40px rgba(0,0,0,.4);
             }
-            /* Dark surfaces for the input card + empty states (replace light #fff). */
+            /* Dark navy surfaces for the input card + empty states. */
             .st-key-input-card,
             .empty-state {
-                background: #242b32;
-                border-color: rgba(188,219,236,.16);
-                box-shadow: 0 14px 36px rgba(0,0,0,.24);
+                background: rgba(18,26,46,.82);
+                border-color: rgba(120,150,200,.18);
+                box-shadow: 0 16px 44px rgba(0,0,0,.42);
             }
             .empty-state-text { color: var(--muted); }
-            .stTextArea textarea, .stTextInput input { color: #e3eaee; background: rgba(30,37,43,.96); border-color: rgba(154,185,204,.24); }
-            .stTextArea textarea:focus, .stTextInput input:focus { border-color: rgba(91,205,235,.58); box-shadow: 0 0 0 3px rgba(62,177,219,.12); }
-            .stButton > button { color: #d4e0e5; background: rgba(43,51,58,.86); border-color: rgba(157,189,209,.22); }
-            .stButton > button:hover { color: #eff8fa; border-color: rgba(102,210,239,.48); }
+            .stTextArea textarea, .stTextInput input { color: #eaf0f7; background: rgba(12,18,34,.92); border-color: rgba(120,150,200,.26); }
+            .stTextArea textarea:focus, .stTextInput input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(34,211,238,.22); }
+            .stButton > button { color: #cfe0f5; background: rgba(24,34,56,.86); border-color: rgba(120,150,200,.24); }
+            .stButton > button:hover { color: #eef5ff; border-color: rgba(59,130,246,.6); }
             .stButton > button[kind="primary"], [data-testid="stBaseButton-primary"] {
-                color: #e9f4f6;
-                background: linear-gradient(135deg, #426c79, #365866);
-                border-color: rgba(106,192,207,.58);
-                box-shadow: 0 0 16px rgba(76,184,203,.13);
+                color: #fff;
+                /* Indigo/violet primary (per mock). */
+                background: linear-gradient(135deg, #5b5bf0, #6d4be0);
+                border-color: rgba(123,110,240,.7);
+                box-shadow: 0 8px 24px rgba(91,91,240,.35);
             }
             .stButton > button[kind="primary"]:hover, [data-testid="stBaseButton-primary"]:hover {
-                color: #f3fcfd;
-                background: linear-gradient(135deg, #4a7b88, #3e6474);
-                border-color: #73c5d2;
-                box-shadow: 0 0 20px rgba(76,184,203,.22);
+                color: #fff;
+                background: linear-gradient(135deg, #6a6af5, #7a58ea);
+                border-color: #8a7bff;
+                box-shadow: 0 10px 30px rgba(91,91,240,.5);
             }
-            [data-baseweb="tab-list"] { border-bottom-color: rgba(161,192,210,.22); }
+            [data-baseweb="tab-list"] { border-bottom-color: rgba(120,150,200,.22); }
             [data-baseweb="tab"] { color: var(--muted); }
-            [data-baseweb="tab"][aria-selected="true"] { color: #86d4df; }
-            [data-baseweb="tab-highlight"] { background: #6bc6d4; }
+            [data-baseweb="tab"]:hover { color: var(--blue-deep); }
+            [data-baseweb="tab"][aria-selected="true"] { color: var(--blue-deep); }
+            [data-baseweb="tab-highlight"] { background: var(--accent); }
+            [data-testid="stProgress"] [role="progressbar"] > div {
+                background: linear-gradient(90deg, #22d3ee, #3b82f6);
+            }
             [data-testid="stExpander"] { border-color: rgba(161,192,210,.2); background: rgba(33,44,53,.74); }
             [data-testid="stDataFrame"] { border-color: rgba(161,192,210,.22); }
             [data-testid="stWidgetLabel"] p { color: var(--ink) !important; }

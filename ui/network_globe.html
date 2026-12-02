@@ -71,11 +71,11 @@
       globe.rotation.x = -0.16;
       scene.add(globe);
 
-      scene.add(new THREE.AmbientLight(0xe8f6ff, 1.8));
-      const keyLight = new THREE.DirectionalLight(0xffffff, 2.4);
+      scene.add(new THREE.AmbientLight(0xe8f6ff, 2.3));
+      const keyLight = new THREE.DirectionalLight(0xffffff, 3.0);
       keyLight.position.set(-2.8, 2.2, 4);
       scene.add(keyLight);
-      const rimLight = new THREE.PointLight(0x54b8e4, 17, 7);
+      const rimLight = new THREE.PointLight(0x54b8e4, 22, 7);
       rimLight.position.set(2.4, -1.6, -1.8);
       scene.add(rimLight);
 
