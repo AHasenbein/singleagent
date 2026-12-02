@@ -59,13 +59,13 @@ class Services:
 
 def build_services(settings: Settings) -> Services:
     """Live, metered services from settings. Raises MissingSettingsError without API keys."""
-    from .llm import DeepSeekLLM, UsageMeter
+    from .llm import OpenRouterLLM, UsageMeter
     from .tools import default_tools, meter_tools
 
     settings.require_api_keys()
     meter = UsageMeter()
     return Services(
-        llm=DeepSeekLLM(settings.deepseek_api_key, model=settings.model, meter=meter),
+        llm=OpenRouterLLM(settings.openrouter_api_key, model=settings.model, meter=meter),
         tools=meter_tools(default_tools(settings.tavily_api_key, settings.sec_user_agent), meter),
         store=ResearchStore(settings.db_path, workspace=settings.workspace),
         meter=meter,

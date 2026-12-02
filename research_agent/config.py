@@ -10,12 +10,14 @@ from typing import Optional
 
 DEFAULT_SEC_USER_AGENT = "Nittany AI ELP educational-project contact@example.com"
 DEFAULT_DB_PATH = "team1_evidence.db"
-DEFAULT_MODEL = "deepseek-flash"
-DEEPSEEK_BASE_URL = "https://api.deepseek.com"
+# Models are served through OpenRouter (OpenAI-compatible API).
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+DEFAULT_MODEL = "deepseek/deepseek-v4-flash"
 DEFAULT_WORKSPACE = "default"
-# DeepSeek list prices in USD per million tokens (override via env).
-DEFAULT_INPUT_PRICE_PER_M = 0.27
-DEFAULT_OUTPUT_PRICE_PER_M = 1.10
+# Fallback list prices in USD per million tokens for DEFAULT_MODEL, used only
+# when OpenRouter does not report a call's actual cost (override via env).
+DEFAULT_INPUT_PRICE_PER_M = 0.12
+DEFAULT_OUTPUT_PRICE_PER_M = 0.17
 
 
 def _env_float(name: str, default: float) -> float:
@@ -39,7 +41,7 @@ class MissingSettingsError(RuntimeError):
 @dataclass(frozen=True)
 class Settings:
     tavily_api_key: Optional[str]
-    deepseek_api_key: Optional[str]
+    openrouter_api_key: Optional[str]
     sec_user_agent: str = DEFAULT_SEC_USER_AGENT
     db_path: str = DEFAULT_DB_PATH
     model: str = DEFAULT_MODEL
@@ -52,10 +54,10 @@ class Settings:
     def from_env(cls) -> "Settings":
         return cls(
             tavily_api_key=os.getenv("TAVILY_API_KEY"),
-            deepseek_api_key=os.getenv("DEEPSEEK_API_KEY"),
+            openrouter_api_key=os.getenv("OPENROUTER_API_KEY"),
             sec_user_agent=os.getenv("SEC_USER_AGENT", DEFAULT_SEC_USER_AGENT),
             db_path=os.getenv("EVIDENCE_DB", DEFAULT_DB_PATH),
-            model=os.getenv("DEEPSEEK_MODEL", DEFAULT_MODEL),
+            model=(os.getenv("LLM_MODEL") or "").strip() or DEFAULT_MODEL,
             workspace=(os.getenv("RESEARCH_WORKSPACE") or "").strip() or DEFAULT_WORKSPACE,
             private_sessions=_env_bool("RESEARCH_PRIVATE_SESSIONS"),
             llm_input_price_per_m=_env_float("LLM_INPUT_PRICE_PER_M", DEFAULT_INPUT_PRICE_PER_M),
@@ -67,7 +69,7 @@ class Settings:
             name
             for name, value in (
                 ("TAVILY_API_KEY", self.tavily_api_key),
-                ("DEEPSEEK_API_KEY", self.deepseek_api_key),
+                ("OPENROUTER_API_KEY", self.openrouter_api_key),
             )
             if not value
         ]

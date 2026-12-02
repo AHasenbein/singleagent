@@ -368,7 +368,8 @@ def _work(job: ResearchJob, graph, meter, store) -> None:
     except Exception as error:
         with job.lock:
             job.failed_stage = job.next_stage() or STAGES[-1][0]
-            job.error, job.status = str(error), "error"
+            from research_agent.llm import friendly_error
+            job.error, job.status = friendly_error(error), "error"
             job.seconds = round(time.perf_counter() - job.started, 1)
 
 
@@ -464,7 +465,7 @@ def render_job_panel() -> None:
                 st.button("Open new report", key="open_job", type="primary", on_click=_open_job)
                 st.button("Dismiss", key="dismiss_job", type="tertiary", on_click=_dismiss_job)
         else:
-            st.error(f"Research stopped; no approved report was produced. {error}")
+            st.error(f"Research stopped; no report was produced. {error}")
             st.button("Dismiss", key="dismiss_job", type="tertiary", on_click=_dismiss_job)
 
 
