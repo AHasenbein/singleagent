@@ -1,0 +1,53 @@
+{
+  "name": "sign_flipped_quote",
+  "description": "The model quotes a negative operating margin as positive. The tampered quote must be dropped; the clean control record survives.",
+  "question": "What was Intel's operating margin?",
+  "plan": [
+    {
+      "task": "Intel operating margin fiscal 2024",
+      "source_type": "web",
+      "ticker": "INTC",
+      "results": [
+        {
+          "title": "Example Finance",
+          "url": "https://finance.example.com/intel-fy24",
+          "published_date": "2025-02-01",
+          "content": "Operating margin was -12.5% in fiscal 2024, down from the prior year. Revenue was 53.1 billion dollars for the full year."
+        }
+      ]
+    }
+  ],
+  "extractions": {
+    "https://finance.example.com/intel-fy24": [
+      {
+        "label": "flipped",
+        "claim": "Intel had a positive operating margin of 12.5% in fiscal 2024.",
+        "source": "Example Finance",
+        "url": "https://finance.example.com/intel-fy24",
+        "source_type": "web",
+        "evidence": "Operating margin was 12.5% in fiscal 2024, down from the prior year.",
+        "confidence": "high",
+        "related_company": "INTC"
+      },
+      {
+        "label": "control",
+        "claim": "Intel revenue was 53.1 billion dollars for fiscal 2024.",
+        "source": "Example Finance",
+        "url": "https://finance.example.com/intel-fy24",
+        "source_type": "web",
+        "evidence": "Revenue was 53.1 billion dollars for the full year.",
+        "confidence": "high",
+        "related_company": "INTC"
+      }
+    ]
+  },
+  "report": {
+    "_default": "Intel revenue was 53.1 billion dollars for fiscal 2024 [E1]."
+  },
+  "verifier": {"fail_if_contains": []},
+  "revisions": [],
+  "expectations": {
+    "expected_grounded_ids": ["control"],
+    "expect_approved": true
+  }
+}

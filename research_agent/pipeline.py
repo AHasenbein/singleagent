@@ -6,7 +6,7 @@ graphs run against live APIs, fakes in tests, or a future backend service.
 """
 
 from dataclasses import dataclass
-from typing import Dict, List, TypedDict
+from typing import Dict, List, Optional, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
@@ -17,7 +17,7 @@ from .planner import plan_question
 from .report import generate_report, render_report_markdown
 from .research import run_research, write_response
 from .storage import ResearchStore
-from .verification import verify_and_revise
+from .verification import approval_decision, verify_and_revise
 from .tools import ResearchTools
 from .types import CoverageEntry, EvidenceRecord, PlanTask, ResearchItem
 
@@ -52,18 +52,23 @@ class Services:
     llm: LLM
     tools: ResearchTools
     store: ResearchStore
+    # Usage meter (llm.UsageMeter) shared by the LLM and tools; None when unmetered.
+    # Kept last with a default so Services(llm=, tools=, store=) still works.
+    meter: Optional[object] = None
 
 
 def build_services(settings: Settings) -> Services:
-    """Live services from settings. Raises MissingSettingsError without API keys."""
-    from .llm import DeepSeekLLM
-    from .tools import default_tools
+    """Live, metered services from settings. Raises MissingSettingsError without API keys."""
+    from .llm import DeepSeekLLM, UsageMeter
+    from .tools import default_tools, meter_tools
 
     settings.require_api_keys()
+    meter = UsageMeter()
     return Services(
-        llm=DeepSeekLLM(settings.deepseek_api_key, model=settings.model),
-        tools=default_tools(settings.tavily_api_key, settings.sec_user_agent),
-        store=ResearchStore(settings.db_path),
+        llm=DeepSeekLLM(settings.deepseek_api_key, model=settings.model, meter=meter),
+        tools=meter_tools(default_tools(settings.tavily_api_key, settings.sec_user_agent), meter),
+        store=ResearchStore(settings.db_path, workspace=settings.workspace),
+        meter=meter,
     )
 
 
@@ -102,21 +107,33 @@ def _nodes(services: Services) -> dict:
         return {"report": sections, "report_markdown": markdown, "report_id": report_id}
 
     def verify(state: VerifiedReportState) -> dict:
-        """Quality gate with bounded self-revision; only a PASS report becomes final."""
+        """Quality gate with bounded self-revision; only an approved report becomes final.
+
+        Approval is the single predicate verification.approval_decision; its
+        decision is stored in verification["approval"], so the saved status,
+        the history badge and the download all agree.
+        """
         records = state["evidence_records"]
         sections, verification = verify_and_revise(services.llm, state["report"], records)
         markdown = state["report_markdown"]
         if verification["revisions"]:
             markdown = render_report_markdown(sections, records, state.get("coverage") or [])
-        passed = verification["overall_status"] == "PASS"
+        decision = approval_decision({
+            "verification": verification,
+            "report": sections,
+            "final_report_markdown": markdown,
+            "evidence_records": records,
+        })
+        verification["approval"] = decision
+        approved = decision["approved"]
         services.store.finalize_report(
-            state["report_id"], markdown, "PASS" if passed else "FAIL", verification, records
+            state["report_id"], markdown, "PASS" if approved else "FAIL", verification, records
         )
         return {
             "report": sections,
             "report_markdown": markdown,
             "verification": verification,
-            "final_report_markdown": markdown if passed else "",
+            "final_report_markdown": markdown if approved else "",
         }
 
     return {

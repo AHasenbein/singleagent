@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, Iterable, List, Optional
 
 from .llm import LLM
-from .report import REPORT_SECTION_KEYS, build_evidence_packet
+from .report import REPORT_SECTION_KEYS, build_evidence_packet, is_missing_section
 from .types import EvidenceRecord
 
 # Issue types the verifier model may report. Anything else becomes unsupported_fact,
@@ -23,9 +23,11 @@ MODEL_ISSUE_TYPES = {
     "unsupported_fact",
     "fact_analysis_confusion",
 }
-# Added by Python: unknown_citation (cited E-id not in the evidence) and
-# verifier_error (the check itself failed; retried, never "fixed" by rewriting).
-ISSUE_TYPES = MODEL_ISSUE_TYPES | {"unknown_citation", "verifier_error"}
+# Added by Python: unknown_citation (cited E-id not in the evidence),
+# verifier_error (the check itself failed; retried, never "fixed" by rewriting)
+# and missing_section (the generator produced no text; never revised, so an
+# empty or garbage report cannot be rewritten into a passing one).
+ISSUE_TYPES = MODEL_ISSUE_TYPES | {"unknown_citation", "verifier_error", "missing_section"}
 VALID_STATUSES = {"PASS", "FAIL"}
 
 MAX_PARALLEL_VERIFICATIONS = 9
@@ -183,6 +185,10 @@ def verify_section(
     PASS requires a schema-valid PASS reply with an empty issues list and no
     citation outside the packet; everything else fails closed.
     """
+    if is_missing_section(section_text):
+        return {"status": "FAIL", "cited_ids": [], "issues": [_issue(
+            section_title, "missing_section", "The report generator returned no text for this section.",
+        )]}
     cited = cited_evidence_ids(section_text)
     known_ids = {item["evidence_id"] for item in packet}  # always the FULL packet
     serialized = serialized if serialized is not None else serialize_packet(packet)
@@ -208,6 +214,11 @@ def verify_section(
             ))
 
     return {"status": "FAIL" if issues else "PASS", "issues": issues, "cited_ids": cited}
+
+
+def only_missing_section(result: dict) -> bool:
+    issues = result.get("issues") or []
+    return bool(issues) and all(issue.get("type") == "missing_section" for issue in issues)
 
 
 def only_verifier_errors(result: dict) -> bool:
@@ -338,7 +349,9 @@ def verify_and_revise(
             break
         sections = dict(verification["sections"])
         failing = [(key, title) for key, title in REPORT_SECTION_KEYS
-                   if sections[key]["status"] != "PASS"]
+                   if sections[key]["status"] != "PASS" and not only_missing_section(sections[key])]
+        if not failing:
+            break
         retry_only = {key for key, _ in failing if only_verifier_errors(sections[key])}
 
         def fix(entry):
@@ -391,20 +404,129 @@ def render_verification_summary(verification: dict) -> str:
 
 
 # ---------------- Final quality gate ----------------
-def is_report_approved(result: object) -> bool:
-    """True only for a verified PASS report with real, sourced evidence."""
+REFERENCES_HEADING = "## Sources / References"
+# A section that only lists gaps is not a substantive finding.
+NON_SUBSTANTIVE_SECTIONS = {"limitations_information_gaps"}
+
+
+def _has_http_url(record: object) -> bool:
+    return isinstance(record, dict) and isinstance(record.get("url"), str) and \
+        record["url"].strip().lower().startswith(("http://", "https://"))
+
+
+def _report_sections(result: dict) -> Dict[str, dict]:
+    """Per-section {"text", "cited_ids", "status"} from the best available source.
+
+    Live runs carry the report dict; saved runs (whose report dict is empty)
+    fall back to the persisted verification sections, then to the markdown
+    body above Sources / References (which lists every E-id by construction).
+    """
+    report = result.get("report") if isinstance(result.get("report"), dict) else {}
+    verification = result.get("verification") if isinstance(result.get("verification"), dict) else {}
+    checked = verification.get("sections") if isinstance(verification.get("sections"), dict) else {}
+    sections = {}
+    for key, _ in REPORT_SECTION_KEYS:
+        check = checked.get(key) if isinstance(checked.get(key), dict) else {}
+        text = report.get(key)
+        cited = cited_evidence_ids(text) if isinstance(text, str) else check.get("cited_ids")
+        if isinstance(cited, list):
+            sections[key] = {
+                "text": text if isinstance(text, str) else None,
+                "cited_ids": [str(label) for label in cited],
+                "status": check.get("status") if check else None,
+            }
+    if not sections:
+        markdown = str(result.get("final_report_markdown") or result.get("report_markdown") or "")
+        body = markdown.split(REFERENCES_HEADING, 1)[0]
+        sections["markdown"] = {"text": body, "cited_ids": cited_evidence_ids(body), "status": None}
+    return sections
+
+
+def approval_decision(result: object) -> Dict[str, object]:
+    """The single approval predicate: {"approved": bool, "reasons": [...]}.
+
+    Approved only if verification PASSed, the report is non-empty with at
+    least one substantive section (not a missing/limitations-only section)
+    that cites existing evidence and passed verification, and every evidence
+    record cited anywhere in the report has an http(s) URL. Reasons list every
+    failed check (empty when approved).
+    """
     if not isinstance(result, dict):
-        return False
+        return {"approved": False, "reasons": ["No run result."]}
+    reasons: List[str] = []
     verification = result.get("verification")
     if not isinstance(verification, dict) or verification.get("overall_status") != "PASS":
-        return False
+        reasons.append("Citation verification did not PASS.")
+    elif isinstance(verification.get("approval"), dict) and verification["approval"].get("approved") is False:
+        reasons.extend(verification["approval"].get("reasons") or ["Previously recorded as not approved."])
+
     if not str(result.get("final_report_markdown") or "").strip():
-        return False
-    records = result.get("evidence_records") or []
-    return any(
-        isinstance(record, dict) and str(record.get("url") or "").startswith(("http://", "https://"))
-        for record in records
-    )
+        reasons.append("The report is empty.")
+
+    records = result.get("evidence_records")
+    records = records if isinstance(records, list) else []
+    sections = _report_sections(result)
+    cited: List[str] = []
+    substantive = False
+    for key, section in sections.items():
+        cited.extend(label for label in section["cited_ids"] if label not in cited)
+        if key in NON_SUBSTANTIVE_SECTIONS or section["status"] not in (None, "PASS"):
+            continue
+        if section["text"] is not None and is_missing_section(section["text"]):
+            continue
+        if any(_known(label, records) for label in section["cited_ids"]):
+            substantive = True
+    if not substantive:
+        reasons.append("No report section has a substantive finding citing verified evidence.")
+
+    for label in cited:
+        if not _known(label, records):
+            reasons.append(f"{label} is cited but is not in the evidence records.")
+        elif not _has_http_url(records[int(label[1:]) - 1]):
+            reasons.append(f"{label} is cited but its evidence record has no http(s) URL.")
+
+    reasons = list(dict.fromkeys(reasons))
+    return {"approved": not reasons, "reasons": reasons}
+
+
+def _known(label: str, records: list) -> bool:
+    number = int(label[1:]) if label[1:].isdigit() else 0
+    return 1 <= number <= len(records)
+
+
+def is_report_approved(result: object) -> bool:
+    """True only for a verified PASS report with real, sourced evidence."""
+    return bool(approval_decision(result)["approved"])
+
+
+def citation_outcomes(verification: object) -> Dict[str, List[dict]]:
+    """Evidence id ("E3") -> verifier issues that reference it, for the UI.
+
+    Every id cited by a verified section is a key, with [] when no issue
+    mentions it. Ids are parsed case-insensitively from each issue's
+    evidence_id ("[E3]", "e3", "E1, E3").
+    """
+    outcomes: Dict[str, List[dict]] = {}
+    if not isinstance(verification, dict):
+        return outcomes
+    sections = verification.get("sections") if isinstance(verification.get("sections"), dict) else {}
+    for section in sections.values():
+        if isinstance(section, dict):
+            for label in section.get("cited_ids") or []:
+                outcomes.setdefault(str(label).upper(), [])
+    issues = verification.get("issues")
+    if not isinstance(issues, list):
+        issues = [issue for section in sections.values() if isinstance(section, dict)
+                  for issue in section.get("issues") or []]
+    for issue in issues:
+        if not isinstance(issue, dict) or not issue.get("evidence_id"):
+            continue
+        for number in _ANY_EVIDENCE_ID.findall(str(issue["evidence_id"])):
+            outcomes.setdefault(f"E{int(number)}", []).append(issue)
+    return outcomes
+
+
+_ANY_EVIDENCE_ID = re.compile(r"\bE(\d+)\b", re.IGNORECASE)
 
 
 def citation_check(result: dict) -> dict:

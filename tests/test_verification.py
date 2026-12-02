@@ -168,9 +168,10 @@ def test_verifier_error_with_unknown_citation_is_revised():
 
 
 # ---------------- Final gate stays fail-closed ----------------
+# Approval now also requires a substantive cited finding (fixture tightened).
 GOOD = {
     "verification": {"overall_status": "PASS"},
-    "final_report_markdown": "## Report",
+    "final_report_markdown": "## Key Findings\n\nRevenue grew [E1].\n\n## Sources / References\n\n- [E1] x",
     "evidence_records": [record(1)],
 }
 
@@ -186,6 +187,8 @@ GOOD = {
     {**GOOD, "evidence_records": []},
     {**GOOD, "evidence_records": [{**record(1), "url": "ftp://x"}]},
     {**GOOD, "evidence_records": ["https://example.com"]},
+    # no citation outside the References list -> nothing substantive
+    {**GOOD, "final_report_markdown": "## Key Findings\n\nNo evidence.\n\n## Sources / References\n\n- [E1] x"},
 ])
 def test_gate_rejects(result):
     assert not is_report_approved(result)
@@ -210,3 +213,108 @@ def test_revision_gets_cited_and_flagged_records_capped():
     sent = _sent_ids(llm.prompts("revise")[0])
     assert sent[:2] == ["E3", "E80"]
     assert len(sent) <= 2 + MAX_REVISION_CONTEXT_RECORDS
+
+
+# ---------------- Approval predicate (review items 5-7) ----------------
+from research_agent.report import MISSING_SECTION_TEXT, generate_report  # noqa: E402
+from research_agent.verification import approval_decision, citation_outcomes  # noqa: E402
+
+
+def _live_result(llm, records):
+    report = generate_report(llm, "q", records)
+    report, verification = verify_and_revise(llm, report, records)
+    return {"report": report, "verification": verification,
+            "final_report_markdown": "## body", "evidence_records": records}
+
+
+@pytest.mark.parametrize("reply", [{}, {"executive_summary": []}, {"key_findings": {"x": 1}}])
+def test_empty_or_garbage_generator_output_fails_approval(reply):
+    llm = FakeLLM(report=lambda _: reply)
+    result = _live_result(llm, [record(1)])
+    assert all(text == MISSING_SECTION_TEXT for text in result["report"].values())
+    assert result["verification"]["overall_status"] == "FAIL"
+    assert llm.count("verify") == 0 and llm.count("revise") == 0  # never rewritten into a pass
+    decision = approval_decision(result)
+    assert not decision["approved"]
+    assert any("substantive" in reason for reason in decision["reasons"])
+
+
+def test_unparseable_generator_reply_becomes_missing_sections():
+    def boom(_):
+        raise ValueError("Model reply contained no JSON object.")
+    report = generate_report(FakeLLM(report=boom), "q", [record(1)])
+    assert set(report.values()) == {MISSING_SECTION_TEXT}
+
+
+def test_explicit_gap_sections_pass_but_need_one_cited_finding():
+    gap = "No evidence on this topic was collected."
+    only_gaps = FakeLLM(report=lambda _: {key: gap for key, _ in REPORT_SECTION_KEYS})
+    result = _live_result(only_gaps, [record(1)])
+    assert result["verification"]["overall_status"] == "PASS"
+    assert not is_report_approved(result)
+
+    replies = {key: gap for key, _ in REPORT_SECTION_KEYS}
+    replies["key_findings"] = "Revenue grew [E1]."
+    result = _live_result(FakeLLM(report=lambda _: replies), [record(1)])
+    assert approval_decision(result) == {"approved": True, "reasons": []}
+
+
+def test_limitations_citation_alone_is_not_substantive():
+    replies = {key: "No evidence." for key, _ in REPORT_SECTION_KEYS}
+    replies["limitations_information_gaps"] = "Only one source [E1]."
+    assert not is_report_approved(_live_result(FakeLLM(report=lambda _: replies), [record(1)]))
+
+
+def test_cited_record_without_http_url_fails_even_if_another_has_one():
+    records = [record(1), {**record(2), "url": "sec-index-entry"}]
+    replies = {key: "Fact [E1] and [E2]." for key, _ in REPORT_SECTION_KEYS}
+    decision = approval_decision(_live_result(FakeLLM(report=lambda _: replies), records))
+    assert not decision["approved"]
+    assert decision["reasons"] == ["E2 is cited but its evidence record has no http(s) URL."]
+
+
+def test_uncited_record_without_url_does_not_block_approval():
+    records = [record(1), {**record(2), "url": "no-url"}]
+    replies = {key: "Fact [E1]." for key, _ in REPORT_SECTION_KEYS}
+    assert is_report_approved(_live_result(FakeLLM(report=lambda _: replies), records))
+
+
+def test_saved_run_uses_persisted_section_citations():
+    replies = {key: "Fact [E1]." for key, _ in REPORT_SECTION_KEYS}
+    live = _live_result(FakeLLM(report=lambda _: replies), [record(1)])
+    saved = {**live, "report": {}, "final_report_markdown": "## no citations in this text"}
+    assert is_report_approved(live) and is_report_approved(saved)
+    saved["verification"] = {**live["verification"], "approval": {"approved": False, "reasons": ["stale"]}}
+    assert approval_decision(saved) == {"approved": False, "reasons": ["stale"]}
+
+
+def test_citation_outcomes_maps_ids_to_issues():
+    verification = {
+        "sections": {
+            "key_findings": {"status": "FAIL", "cited_ids": ["E1", "E2"], "issues": []},
+            "risks_opportunities": {"status": "PASS", "cited_ids": ["E4"], "issues": []},
+        },
+        "issues": [
+            {"type": "citation_mismatch", "evidence_id": "[E2]", "explanation": "a"},
+            {"type": "overstated_evidence", "evidence_id": "e2", "explanation": "b"},
+            {"type": "unknown_citation", "evidence_id": "E9", "explanation": "c"},
+            {"type": "missing_citation", "evidence_id": None, "explanation": "d"},
+            "garbage",
+        ],
+    }
+    outcomes = citation_outcomes(verification)
+    assert outcomes["E1"] == [] and outcomes["E4"] == []
+    assert [issue["explanation"] for issue in outcomes["E2"]] == ["a", "b"]
+    assert [issue["type"] for issue in outcomes["E9"]] == ["unknown_citation"]
+    assert set(outcomes) == {"E1", "E2", "E4", "E9"}
+    assert citation_outcomes(None) == {} and citation_outcomes({}) == {}
+
+
+def test_dict_and_list_shaped_sections_are_flattened_not_missing():
+    replies = {key: "No evidence." for key, _ in REPORT_SECTION_KEYS}
+    replies["competitor_comparison"] = {"NVIDIA": "Leads data center revenue [E1].", "AMD": ["Smaller share."]}
+    replies["key_findings"] = [{"finding": "Revenue grew", "evidence": "E1"}, "Record quarter [E1]."]
+    result = _live_result(FakeLLM(report=lambda _: replies), [record(1)])
+    assert result["report"]["competitor_comparison"] == "- NVIDIA: Leads data center revenue [E1].\n- AMD: Smaller share."
+    assert result["report"]["key_findings"] == "- finding: Revenue grew evidence: E1\n- Record quarter [E1]."
+    assert is_report_approved(result)

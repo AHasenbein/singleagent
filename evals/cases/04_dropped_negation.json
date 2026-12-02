@@ -1,0 +1,53 @@
+{
+  "name": "dropped_negation",
+  "description": "The model drops 'not' from a quote, inverting its meaning. The tampered quote must be dropped.",
+  "question": "Did Acme Medical get FDA approval for its device?",
+  "plan": [
+    {
+      "task": "Acme Medical FDA approval status",
+      "source_type": "web",
+      "ticker": null,
+      "results": [
+        {
+          "title": "Example Health Wire",
+          "url": "https://health.example.com/acme-fda",
+          "published_date": "2026-03-10",
+          "content": "The company did not receive FDA approval for the device in 2024. It plans to resubmit its application next year with new trial data."
+        }
+      ]
+    }
+  ],
+  "extractions": {
+    "https://health.example.com/acme-fda": [
+      {
+        "label": "negation_dropped",
+        "claim": "Acme Medical received FDA approval for its device in 2024.",
+        "source": "Example Health Wire",
+        "url": "https://health.example.com/acme-fda",
+        "source_type": "web",
+        "evidence": "The company did receive FDA approval for the device in 2024.",
+        "confidence": "high",
+        "related_company": "Acme Medical"
+      },
+      {
+        "label": "control",
+        "claim": "Acme Medical plans to resubmit its FDA application next year.",
+        "source": "Example Health Wire",
+        "url": "https://health.example.com/acme-fda",
+        "source_type": "web",
+        "evidence": "It plans to resubmit its application next year with new trial data.",
+        "confidence": "high",
+        "related_company": "Acme Medical"
+      }
+    ]
+  },
+  "report": {
+    "_default": "Acme Medical plans to resubmit its FDA application next year [E1]."
+  },
+  "verifier": {"fail_if_contains": []},
+  "revisions": [],
+  "expectations": {
+    "expected_grounded_ids": ["control"],
+    "expect_approved": true
+  }
+}

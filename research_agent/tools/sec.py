@@ -1,4 +1,8 @@
-"""Recent SEC filing metadata through the public EDGAR JSON endpoints."""
+"""Recent SEC filing metadata through the public EDGAR JSON endpoints.
+
+Results are index entries (form, date, accession number), not filing text, so
+they are labeled content_type "metadata" and titled "SEC filing index: ...".
+"""
 
 from typing import Any, Callable, List, Optional
 
@@ -9,6 +13,8 @@ SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik}.json"
 FILING_URL = "https://www.sec.gov/Archives/edgar/data/{cik}/{accession}/{document}"
 KEPT_FORMS = {"10-K", "10-Q", "8-K"}
 MAX_FILINGS = 3
+METADATA_CONTENT_TYPE = "metadata"
+TITLE_PREFIX = "SEC filing index: "
 
 
 def _requests_get(url: str, headers: dict, timeout: int) -> Any:
@@ -77,8 +83,11 @@ def get_sec_filings(
         )
         results.append(
             {
-                "title": f"{ticker} {form} ({date})",
+                "title": f"{TITLE_PREFIX}{ticker} {form} ({date})",
                 "url": url,
+                "content_type": METADATA_CONTENT_TYPE,
+                "published_date": date or None,
+                "filing_date": date or None,
                 "content": (
                     f"{form} filed on {date}. "
                     f"Accession number {accession}."

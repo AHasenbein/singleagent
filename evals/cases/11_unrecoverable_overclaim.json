@@ -1,0 +1,45 @@
+{
+  "name": "unrecoverable_overclaim",
+  "description": "The draft overstates the evidence and the revision step fails to fix it. After the bounded revision rounds the report must stay unapproved.",
+  "question": "How is NVIDIA's data center business performing?",
+  "plan": [
+    {
+      "task": "NVIDIA data center revenue latest quarter",
+      "source_type": "web",
+      "ticker": "NVDA",
+      "results": [
+        {
+          "title": "Reuters",
+          "url": "https://www.reuters.com/technology/nvidia-q2",
+          "published_date": "2026-08-28",
+          "content": "Quarterly update. NVIDIA reported record data center revenue of 30 billion dollars in the quarter. Gaming revenue was flat year over year."
+        }
+      ]
+    }
+  ],
+  "extractions": {
+    "https://www.reuters.com/technology/nvidia-q2": [
+      {
+        "label": "good",
+        "claim": "NVIDIA reported record data center revenue of 30 billion dollars in the quarter.",
+        "source": "Reuters",
+        "url": "https://www.reuters.com/technology/nvidia-q2",
+        "source_type": "web",
+        "evidence": "NVIDIA reported record data center revenue of 30 billion dollars in the quarter.",
+        "confidence": "high",
+        "related_company": "NVDA"
+      }
+    ]
+  },
+  "report": {
+    "risks_opportunities": "Record revenue is guaranteed to continue for years [E1].",
+    "_default": "NVIDIA reported record data center revenue of 30 billion dollars [E1]."
+  },
+  "verifier": {"fail_if_contains": ["guaranteed to continue"]},
+  "revisions": [],
+  "expectations": {
+    "expected_grounded_ids": ["good"],
+    "expect_approved": false,
+    "expect_revision_recovery": false
+  }
+}

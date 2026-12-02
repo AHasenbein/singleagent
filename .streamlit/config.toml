@@ -1,0 +1,7 @@
+[theme]
+# The app is dark-only. Keep these in sync with the tokens in ui/styles.py (_DARK).
+base = "dark"
+primaryColor = "#8AB4F8"
+backgroundColor = "#111416"
+secondaryBackgroundColor = "#181C1F"
+textColor = "#E7ECEF"

@@ -5,7 +5,7 @@ insert into SQLite, and render with st.json without conversion. Optional[...] is
 used instead of `X | None` because the project runs on Python 3.9.
 """
 
-from typing import List, Optional, TypedDict
+from typing import Dict, List, Optional, TypedDict
 
 
 class PlanTask(TypedDict):
@@ -19,6 +19,10 @@ class SourceResult(TypedDict, total=False):
     url: str
     content: str
     published_date: Optional[str]
+    content_type: str  # "metadata" for index entries (e.g. SEC filing lists); else text
+    filing_date: Optional[str]
+    site: str
+    truncated: bool  # content was cut to fit the run's character budget
     error: str  # present instead of the other fields when a tool fails
 
 
@@ -39,6 +43,12 @@ class EvidenceRecord(TypedDict, total=False):
     confidence: Optional[str]  # "high" | "medium" | "low"
     related_company: Optional[str]
     report_section: Optional[str]
+    # Added by the evidence stage (not stored in the evidence table's columns):
+    model_source_label: Optional[str]  # source name the model wrote; display uses `source`
+    content_type: str  # "metadata" or "text", from the tool result
+    source_span: Dict[str, int]  # {"start", "end"} char offsets into the source content
+    source_context: str  # matched source text plus ~250 chars each side, word-trimmed
+    source_context_start: int  # offset of source_context in the source content
 
 
 class CoverageEntry(TypedDict):
@@ -51,7 +61,9 @@ class CoverageEntry(TypedDict):
     tool_errors: List[str]
     extraction_failures: int  # model call failed or returned no "records" list
     ungrounded_dropped: int  # passage not found in the source content
+    malformed_dropped: int  # record had wrong field types / missing claim or evidence
     records: int  # validated records in the final evidence list
+    metadata_only: bool  # every record came from index metadata, not source text
 
 
 EVIDENCE_COLUMNS = [

@@ -2,7 +2,8 @@
 with Sources / References built in Python as section ten."""
 
 import json
-from typing import Dict, List, Optional
+import re
+from typing import Dict, List, Optional, Tuple
 
 from .evidence import coverage_gaps, describe_gap
 from .llm import LLM
@@ -22,6 +23,15 @@ REPORT_SECTION_KEYS = [
     ("limitations_information_gaps", "Limitations / Information Gaps"),
 ]
 
+# Marker for a section the generator did not return (missing key, null, a
+# non-text value, or an unparseable reply). It is distinct from a section in
+# which the model explicitly says evidence is missing: a missing section can
+# never pass verification, so an empty/garbage reply can never be approved.
+MISSING_SECTION_TEXT = "[Not generated: the report generator returned no text for this section.]"
+# Character budget for the evidence packet in the report prompt. When the
+# packet is larger, the least relevant records are left out (labels unchanged).
+MAX_REPORT_EVIDENCE_CHARS = 60_000
+
 REPORT_SYSTEM_PROMPT = """
 You are the report-generation stage inside a SINGLE AI research-agent workflow.
 
@@ -40,6 +50,8 @@ Return ONLY valid JSON with exactly these keys:
 }
 
 Rules:
+- Every key's value must be a non-empty string. If evidence is missing for a
+  section, write a sentence saying so; never return null or an empty value.
 - Cite factual statements using evidence labels such as [E1].
 - Do not invent facts, dates, numbers, source names, URLs, or citations.
 - Clearly distinguish facts from analysis and recommendations.
@@ -57,9 +69,17 @@ Research question:
 Coverage gaps (planned research areas with no usable evidence):
 {gaps}
 
-Evidence Records (cite them by evidence_id, e.g. [E1]):
+Evidence Records (cite them by evidence_id, e.g. [E1]){omitted}:
 {packet}
 """.strip()
+
+_KEYWORD = re.compile(r"[a-z0-9]{4,}")
+_CONFIDENCE_RANK = {"high": 2, "medium": 1, "low": 0}
+
+
+def is_missing_section(text: object) -> bool:
+    """True if a section has no generated text (as opposed to an explicit gap statement)."""
+    return not str(text or "").strip() or str(text).strip() == MISSING_SECTION_TEXT
 
 
 def build_evidence_packet(evidence_records: List[EvidenceRecord]) -> List[dict]:
@@ -81,6 +101,68 @@ def build_evidence_packet(evidence_records: List[EvidenceRecord]) -> List[dict]:
     ]
 
 
+def keyword_relevance(query: str, text: str) -> int:
+    return len(set(_KEYWORD.findall(str(query or "").lower())) & set(_KEYWORD.findall(str(text or "").lower())))
+
+
+def budget_packet(packet: List[dict], question: str, max_chars: int = MAX_REPORT_EVIDENCE_CHARS) -> Tuple[List[dict], int]:
+    """Fit the packet into max_chars of JSON, keeping the most relevant records.
+
+    Labels are never renumbered: E# is the record's position in the run's full
+    evidence list, which references, verification and the UI all rely on.
+    Returns (kept items in original order, number omitted).
+    """
+    sizes = [len(json.dumps(item, indent=2, default=str)) + 2 for item in packet]
+    if sum(sizes) <= max_chars:
+        return list(packet), 0
+    ranked = sorted(
+        range(len(packet)),
+        key=lambda i: (
+            -keyword_relevance(question, f"{packet[i].get('claim')} {packet[i].get('evidence')}"),
+            -_CONFIDENCE_RANK.get(packet[i].get("confidence") or "", -1),
+            i,
+        ),
+    )
+    kept, used = set(), 0
+    for index in ranked:
+        if used + sizes[index] <= max_chars:
+            kept.add(index)
+            used += sizes[index]
+    return [item for i, item in enumerate(packet) if i in kept], len(packet) - len(kept)
+
+
+def _flatten(value: object) -> List[str]:
+    """String leaves of a section value, with dict keys kept as labels."""
+    if isinstance(value, str):
+        return [value.strip()] if value.strip() else []
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return [str(value)]
+    if isinstance(value, dict):
+        lines = []
+        for key, inner in value.items():
+            text = " ".join(_flatten(inner))
+            if text:
+                lines.append(f"{key}: {text}")
+        return lines
+    if isinstance(value, list):
+        return [" ".join(_flatten(item)) for item in value if _flatten(item)]
+    return []
+
+
+def _section_text(value: object) -> str:
+    """Section text from a string, or flattened from the list/dict shapes
+    models often return. Empty when there is no text at all."""
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, (list, dict)):
+        lines = _flatten(value)
+        # A dict of only numbers/flags (e.g. {"x": 1}) is not a written section.
+        if not any(re.search(r"[A-Za-z]{2,}", line.split(": ", 1)[-1]) for line in lines):
+            return ""
+        return "\n".join(f"- {line}" for line in lines)
+    return ""
+
+
 def generate_report(
     llm: LLM,
     question: str,
@@ -88,27 +170,28 @@ def generate_report(
     coverage: Optional[List[CoverageEntry]] = None,
 ) -> Dict[str, str]:
     """Generate the report from evidence — not from the full conversation history."""
+    """Generate the report from evidence — not from the full conversation history.
+
+    Sections the model did not produce become MISSING_SECTION_TEXT (never a
+    plausible "no evidence" sentence), so they fail verification.
+    """
     gaps = coverage_gaps(coverage)
+    packet, omitted = budget_packet(build_evidence_packet(evidence_records), question)
     prompt = REPORT_USER_TEMPLATE.format(
         question=question,
         gaps="\n".join(f"- {describe_gap(entry)}" for entry in gaps) or "none",
-        packet=json.dumps(build_evidence_packet(evidence_records), indent=2, default=str),
+        omitted=f" ({omitted} lower-relevance records omitted to fit the prompt budget)" if omitted else "",
+        packet=json.dumps(packet, indent=2, default=str),
     )
 
-    output = llm.complete_json(REPORT_SYSTEM_PROMPT, prompt)
+    try:
+        output = llm.complete_json(REPORT_SYSTEM_PROMPT, prompt)
+    except ValueError:  # unparseable reply: record every section as missing
+        output = {}
     if not isinstance(output, dict):
-        raise ValueError("Report generator must return a JSON object.")
+        output = {}
 
-    report = {}
-    for key, title in REPORT_SECTION_KEYS:
-        value = output.get(key)
-        # The model sometimes returns a section as a list of points.
-        if isinstance(value, list):
-            value = "\n".join(f"- {point}" for point in value)
-        value = str(value or "").strip()
-        report[key] = value or f"No {title.lower()} could be supported by the collected evidence."
-
-    return report
+    return {key: _section_text(output.get(key)) or MISSING_SECTION_TEXT for key, _ in REPORT_SECTION_KEYS}
 
 
 def build_references(evidence_records: List[EvidenceRecord]) -> str:
